@@ -275,11 +275,13 @@ launch, or query failures. Prelaunch allocation/mapping failures and rejected la
 before CUDA can create device work. The test matrix verifies that these failures do not report
 Active, memory/re-activation admission is rejected while Failed, and recovery requires successful
 real stream synchronization. Startup timeout/query and drain timeout/query retain the live mapping
-until a real stream sync confirms exit. Test builds add three mapped system-scope handshake words:
-the device release-publishes that it reached the cooperative exit point, then waits on acquire
-loads of the host hold/release words. The test waits for that device acknowledgment before checking
-retention, releases the kernel through a host system-scope store, and only then retries real stream
-synchronization. A simulated recovery-sync error retains the ring and pins;
+until a real stream sync confirms exit. Test builds add mapped system-scope handshakes for command
+execution and cooperative exit. For pinning checks, the device consumes the command descriptor,
+publishes that phase, then pauses before dereferencing its input/output pointers while it acquire-
+loads host hold/release words. For exit checks, the device similarly acknowledges its cooperative
+exit point and waits. Tests observe these acknowledgments before checking buffer and ring retention,
+release the device through host system-scope stores, and only then retry real stream synchronization.
+A simulated recovery-sync error retains the ring and pins;
 a subsequent real retry recovers. Persistent wait-query injection exposed a deadlock path: Failed
 recovery synchronized before publishing stop, leaving the persistent kernel waiting forever. Failed
 recovery and shutdown now release-publish stop before real stream synchronization.

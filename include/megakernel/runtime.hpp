@@ -18,6 +18,9 @@ namespace testing {
 void hold_kernel_exit(Runtime& runtime);
 void release_kernel_exit(Runtime& runtime);
 bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void hold_kernel_command(Runtime& runtime);
+void release_kernel_command(Runtime& runtime);
+bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
 }
 #endif
 }
@@ -145,6 +148,9 @@ class Runtime {
   friend void detail::testing::hold_kernel_exit(Runtime&);
   friend void detail::testing::release_kernel_exit(Runtime&);
   friend bool detail::testing::wait_for_kernel_exit_hold(Runtime&, std::chrono::milliseconds);
+  friend void detail::testing::hold_kernel_command(Runtime&);
+  friend void detail::testing::release_kernel_command(Runtime&);
+  friend bool detail::testing::wait_for_kernel_command_hold(Runtime&, std::chrono::milliseconds);
 #endif
 
   struct Impl;

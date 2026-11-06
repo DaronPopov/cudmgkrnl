@@ -31,5 +31,8 @@ void checkpoint(Point point);
 void hold_kernel_exit(Runtime& runtime);
 void release_kernel_exit(Runtime& runtime);
 bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void hold_kernel_command(Runtime& runtime);
+void release_kernel_command(Runtime& runtime);
+bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
 }  // namespace megakernel::detail::testing
 #endif

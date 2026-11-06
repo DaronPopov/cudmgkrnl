@@ -23,6 +23,9 @@ struct alignas(64) PersistentCommandRing {
   alignas(4) std::uint32_t test_hold_exit = 0;
   alignas(4) std::uint32_t test_release_exit = 0;
   alignas(4) std::uint32_t test_exit_waiting = 0;
+  alignas(4) std::uint32_t test_hold_command = 0;
+  alignas(4) std::uint32_t test_release_command = 0;
+  alignas(4) std::uint32_t test_command_waiting = 0;
 #endif
   PersistentCommand commands[kPersistentRingCapacity]{};
 };

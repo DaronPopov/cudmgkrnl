@@ -50,6 +50,7 @@ struct DispatcherFixture {
 struct ReleaseTestExitHold {
   megakernel::Runtime& runtime;
   ~ReleaseTestExitHold() {
+    try { megakernel::detail::testing::release_kernel_command(runtime); } catch (...) {}
     try { megakernel::detail::testing::release_kernel_exit(runtime); } catch (...) {}
   }
 };
@@ -108,13 +109,17 @@ void test_fault_recovery() {
     ReleaseTestExitHold release_hold{f.runtime};
     f.runtime.activate_persistent_dispatcher();
     hold_kernel_exit(f.runtime);
+    hold_kernel_command(f.runtime);
     const auto submission = f.runtime.submit(f.work);
     arm(fault);
     rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "drain fault accepted");
-    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
-            "drain test kernel did not reach explicit exit hold");
+    require(wait_for_kernel_command_hold(f.runtime, std::chrono::seconds(5)),
+            "drain test kernel did not reach explicit command hold");
     require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
             "drain fault did not enter Failed");
+    require(f.runtime.status(submission) == megakernel::SubmissionState::Executing &&
+                f.runtime.status(submission) == megakernel::SubmissionState::Executing,
+            "uncompleted held command was reported terminal");
     rejects([&] { f.runtime.release(f.a); }, "failed drain unpinned a referenced buffer");
     rejects([&] { f.runtime.upload(f.a, nullptr, 0); }, "failed drain allowed memory operation");
     rejects([&] { f.runtime.activate_persistent_dispatcher(); }, "failed dispatcher reactivation accepted");
@@ -122,11 +127,18 @@ void test_fault_recovery() {
     rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "injected recovery sync failure accepted");
     require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
             "unconfirmed recovery reported success");
+    release_kernel_command(f.runtime);
+    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
+            "drain test kernel did not reach explicit exit hold");
     release_kernel_exit(f.runtime);
     f.runtime.drain_persistent_dispatcher();
     require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped &&
                 f.runtime.status(submission) == megakernel::SubmissionState::Completed,
             "real recovery failed to settle and retire command");
+    require(f.runtime.status(submission) == megakernel::SubmissionState::Completed,
+            "repeated status changed terminal completion");
+    f.runtime.wait(submission);
+    f.runtime.wait(submission);
     f.runtime.release(f.a);
     f.runtime.release(f.b);
     f.runtime.release(f.out);
@@ -138,15 +150,19 @@ void test_fault_recovery() {
     ReleaseTestExitHold release_hold{f.runtime};
     f.runtime.activate_persistent_dispatcher();
     hold_kernel_exit(f.runtime);
+    hold_kernel_command(f.runtime);
     const auto submission = f.runtime.submit(f.work);
     arm(Fault::DrainTimeout);
     rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "shutdown recovery setup did not fail drain");
-    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
-            "shutdown recovery kernel did not reach explicit exit hold");
+    require(wait_for_kernel_command_hold(f.runtime, std::chrono::seconds(5)),
+            "shutdown recovery kernel did not reach explicit command hold");
     arm(Fault::RecoverySync);
     rejects([&] { f.runtime.shutdown(); }, "injected shutdown synchronization failure accepted");
     require(!f.runtime.is_running(), "failed shutdown restored runtime admission");
     rejects([&] { f.runtime.release(f.a); }, "failed shutdown released a live buffer pin");
+    release_kernel_command(f.runtime);
+    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
+            "shutdown recovery kernel did not reach explicit exit hold");
     release_kernel_exit(f.runtime);
     f.runtime.shutdown();
     require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped &&
@@ -159,12 +175,16 @@ void test_fault_recovery() {
     ReleaseTestExitHold release_hold{f.runtime};
     f.runtime.activate_persistent_dispatcher();
     hold_kernel_exit(f.runtime);
+    hold_kernel_command(f.runtime);
     const auto submission = f.runtime.submit(f.work);
     arm(Fault::WaitQuery);
     rejects([&] { f.runtime.wait(submission); }, "injected wait query failure accepted");
     rejects([&] { f.runtime.release(f.a); }, "wait query failure released a live reference");
     std::exception_ptr drain_error;
     std::thread drainer([&] { try { f.runtime.drain_persistent_dispatcher(); } catch (...) { drain_error = std::current_exception(); } });
+    const bool command_held = wait_for_kernel_command_hold(f.runtime, std::chrono::seconds(5));
+    if (!command_held) { release_kernel_command(f.runtime); release_kernel_exit(f.runtime); drainer.join(); throw std::runtime_error("wait-fault kernel did not reach command hold"); }
+    release_kernel_command(f.runtime);
     const bool exit_held = wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5));
     if (!exit_held) { release_kernel_exit(f.runtime); drainer.join(); throw std::runtime_error("wait-fault kernel did not reach exit hold"); }
     release_kernel_exit(f.runtime);

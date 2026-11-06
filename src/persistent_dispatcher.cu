@@ -51,6 +51,18 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
       break;
     }
     if (ticket == 0) continue;
+#ifdef MEGAKERNEL_TESTING
+    if (threadIdx.x == 0) {
+      cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_command);
+      cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> release(ring->test_release_command);
+      cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> waiting(ring->test_command_waiting);
+      waiting.store(1, cuda::memory_order_release);
+      while (hold.load(cuda::memory_order_acquire) != 0 &&
+             release.load(cuda::memory_order_acquire) == 0)
+        __nanosleep(1000);
+    }
+    __syncthreads();
+#endif
     for (std::uint64_t i = threadIdx.x; i < command.element_count; i += blockDim.x)
       command.output[i] = command.input_a[i] + command.input_b[i];
     __syncthreads();

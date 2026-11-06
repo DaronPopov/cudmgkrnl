@@ -904,6 +904,27 @@ bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeo
   }
   return ring != nullptr;
 }
+void hold_kernel_command(Runtime& runtime) {
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring) throw std::logic_error("Test command hold requires an active dispatcher");
+  system_store(ring->test_release_command, 0);
+  system_store(ring->test_hold_command, 1);
+}
+void release_kernel_command(Runtime& runtime) {
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring) throw std::logic_error("Test command release requires a retained dispatcher ring");
+  system_store(ring->test_release_command, 1);
+  system_store(ring->test_hold_command, 0);
+}
+bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  auto* ring = runtime.impl_->host_ring;
+  while (ring && system_load(ring->test_command_waiting) == 0) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::microseconds(50));
+  }
+  return ring != nullptr;
+}
 }  // namespace testing
 #endif
 }  // namespace detail
