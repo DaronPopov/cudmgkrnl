@@ -287,8 +287,9 @@ recovery synchronized before publishing stop, leaving the persistent kernel wait
 recovery and shutdown now release-publish stop before real stream synchronization.
 
 Controlled concurrency checkpoints are reached while the named operation owns the Runtime mutex.
-Tests start the competing operation before releasing the owner checkpoint, join every thread, and
-check terminal state/accounting. They cover wait versus submit, drain, and shutdown; submission
+In the test-only mutex acquisition path, a failed `try_lock` records that the contender reached the
+locked boundary before the owner gate is released. Tests wait for that signal, release the gate,
+join every thread, and check terminal state/accounting. They cover wait versus submit, drain, and shutdown; submission
 winning before drain; drain winning before a later ordinary submission; and competing drains.
 These gates control host lock ordering only. They do not schedule a device instruction. The wait
 mutex is intentionally held while polling, so the competing call is serialized until completion or

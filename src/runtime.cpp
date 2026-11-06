@@ -48,6 +48,16 @@ void system_store(std::uint32_t& value, std::uint32_t desired) {
   cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> ref(value);
   ref.store(desired, cuda::memory_order_release);
 }
+std::unique_lock<std::mutex> lock_runtime_mutex(std::mutex& mutex) {
+#ifdef MEGAKERNEL_TESTING
+  if (mutex.try_lock()) return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
+  testing::note_mutex_contention();
+  mutex.lock();
+  return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
+#else
+  return std::unique_lock<std::mutex>(mutex);
+#endif
+}
 std::uint64_t new_runtime_id() {
   auto id = next_runtime_id.load(std::memory_order_relaxed);
   for (;;) {
@@ -447,7 +457,7 @@ void Runtime::download(BufferHandle handle, void* destination, std::size_t bytes
 
 SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
   const auto required_bytes = validate_workload_shape(workload);
-  std::lock_guard lock(impl_->mutex);
+  auto lock = lock_runtime_mutex(impl_->mutex);
 #ifdef MEGAKERNEL_TESTING
   testing::checkpoint(testing::Point::SubmitLocked);
 #endif
@@ -561,7 +571,7 @@ SubmissionState Runtime::status(SubmissionHandle handle) const {
 }
 
 void Runtime::wait(SubmissionHandle handle) {
-  std::lock_guard lock(impl_->mutex);
+  auto lock = lock_runtime_mutex(impl_->mutex);
 #ifdef MEGAKERNEL_TESTING
   testing::checkpoint(testing::Point::WaitLocked);
 #endif
@@ -705,7 +715,7 @@ void Runtime::activate_persistent_dispatcher() {
 }
 
 void Runtime::drain_persistent_dispatcher() {
-  std::lock_guard lock(impl_->mutex);
+  auto lock = lock_runtime_mutex(impl_->mutex);
   if (impl_->dispatcher_state == DispatcherState::Inactive ||
       impl_->dispatcher_state == DispatcherState::Stopped)
     return;
@@ -778,7 +788,7 @@ ArenaStats Runtime::arena_stats() const {
 }
 
 void Runtime::shutdown() {
-  std::lock_guard lock(impl_->mutex);
+  auto lock = lock_runtime_mutex(impl_->mutex);
   if (impl_->stopped) return;
   impl_->admitted = false;
   if (!impl_->stream) {

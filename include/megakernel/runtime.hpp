@@ -21,6 +21,9 @@ bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeo
 void hold_kernel_command(Runtime& runtime);
 void release_kernel_command(Runtime& runtime);
 bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void clear_mutex_contention();
+void note_mutex_contention();
+bool wait_for_mutex_contention(std::chrono::milliseconds timeout);
 }
 #endif
 }
@@ -151,6 +154,9 @@ class Runtime {
   friend void detail::testing::hold_kernel_command(Runtime&);
   friend void detail::testing::release_kernel_command(Runtime&);
   friend bool detail::testing::wait_for_kernel_command_hold(Runtime&, std::chrono::milliseconds);
+  friend void detail::testing::clear_mutex_contention();
+  friend void detail::testing::note_mutex_contention();
+  friend bool detail::testing::wait_for_mutex_contention(std::chrono::milliseconds);
 #endif
 
   struct Impl;

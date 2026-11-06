@@ -3,6 +3,8 @@
 namespace megakernel::detail::testing {
 namespace {
 std::mutex mutex;
+std::condition_variable contention_cv;
+unsigned contention_count = 0;
 bool armed[10]{};
 Gate* gates[4]{};
 }
@@ -44,5 +46,18 @@ void checkpoint(Point point) {
   gate->cv_.wait_for(lock, std::chrono::seconds(10), [&] { return gate->released_; });
   lock.unlock();
   set_gate(point, nullptr);
+}
+void clear_mutex_contention() {
+  std::lock_guard lock(mutex);
+  contention_count = 0;
+}
+void note_mutex_contention() {
+  std::lock_guard lock(mutex);
+  ++contention_count;
+  contention_cv.notify_all();
+}
+bool wait_for_mutex_contention(std::chrono::milliseconds timeout) {
+  std::unique_lock lock(mutex);
+  return contention_cv.wait_for(lock, timeout, [] { return contention_count != 0; });
 }
 }  // namespace megakernel::detail::testing
