@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#ifdef MEGAKERNEL_TESTING
+#include <chrono>
+#endif
 
 namespace megakernel {
 
@@ -10,6 +13,13 @@ class BufferHandle;
 namespace detail {
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count);
+#ifdef MEGAKERNEL_TESTING
+namespace testing {
+void hold_kernel_exit(Runtime& runtime);
+void release_kernel_exit(Runtime& runtime);
+bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+}
+#endif
 }
 
 struct ArenaConfig {
@@ -131,6 +141,11 @@ class Runtime {
 
  private:
   friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
+#ifdef MEGAKERNEL_TESTING
+  friend void detail::testing::hold_kernel_exit(Runtime&);
+  friend void detail::testing::release_kernel_exit(Runtime&);
+  friend bool detail::testing::wait_for_kernel_exit_hold(Runtime&, std::chrono::milliseconds);
+#endif
 
   struct Impl;
   Impl* impl_;

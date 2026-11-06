@@ -217,3 +217,98 @@ The persistent regime is a single-CTA AddFloat command processor, not an unbound
 general GPU scheduler, or epoch switching. Its fixed ring and single block trade throughput and
 multi-operation flexibility for a small verifiable first dispatcher. Custom suballocation, multiple
 pools, multi-CTA scheduling, and epoch-specific admission remain future work.
+
+### PASS 06 lifecycle clarification
+
+Dispatcher states follow these admission and retirement rules: `Inactive` permits ordinary work;
+`Starting` rejects submissions; `Active` is the only state that admits persistent commands;
+`Draining` closes admission before publishing stop; `Stopped` means the stream has confirmed that
+the kernel exited and the mapped ring has been freed; `Failed` rejects submissions and memory
+operations while the ring or command references remain unresolved. Allocation/mapping failures
+before a launch attempt free the ring (or retain it in `Failed` if `cudaFreeHost` itself fails).
+After a launch attempt, startup failure publishes stop but retains the mapping. A stale mapped
+`kernel_state` value is not sufficient to reclaim it.
+
+A cooperative drain timeout transitions to `Failed`, keeps the ring and all outstanding buffer
+pins, and is reported as a timeout. It never means the kernel stopped. A later explicit drain or
+shutdown retry first synchronizes the owning stream; successful synchronization is the proof that
+the launch has retired. Only then can the ring be inspected and freed. A synchronization failure
+keeps the dispatcher failed and resources retained. CUDA stream query/synchronization failures
+are reported as host-observed CUDA errors with exit unconfirmed, not as proof of a device kernel
+fault. A successful stream sync with no device completion sequence for published commands still
+fails settlement and retains references.
+
+The runtime mutex remains held during persistent `wait()` polling. It protects the bounded
+submission record, its generation, ring mapping, and shutdown/drain lifetime as one critical
+section. Releasing it safely would require explicit waiter references on both the record and ring
+plus coordinated shutdown; the current implementation does not add that lifetime machinery.
+Consequently concurrent submit, drain, and shutdown serialize behind a persistent wait, bounded by
+the wait timeout. This is a known host-side concurrency limitation, not evidence that device
+execution is controlled by host barriers.
+
+The host/device protocol remains the PASS 05 system-scope atomic protocol: payload writes precede
+release publication; device acquire observes payload; CTA-wide barriers precede release completion;
+host acquire completion precedes unpinning and ring-slot reuse. Drain closes host admission under
+the same mutex before release-publishing stop. The kernel re-reads publication after observing
+stop and exits only after consuming all published tickets. Ticket overflow is rejected. These
+ordering guarantees rely on CUDA mapped-memory system-scope atomic semantics, not `volatile` or
+stream ordering alone.
+
+No CUDA fault-injection hooks are enabled in production or added in this pass. Hardware launch,
+query, synchronization, mapping, and timeout failures therefore remain un-injected; their recovery
+paths are source-audited only. Host synchronization can control publication/admission boundaries,
+but it does not deterministically control when the GPU executes a command.
+
+### PASS 06B verification
+
+The checked-in test build adds a separate `cumgkrl_runtime_test` library with `MEGAKERNEL_TESTING`-only hooks for mapped ring allocation/mapping,
+pre-execution launch rejection, startup confirmation faults, wait/drain query faults, timeout state
+transitions, recovery synchronization failure, and mutex-held host checkpoints. The hook source is
+not part of the production `cumgkrl_runtime` target or a `BUILD_TESTING=OFF` build. Injected recovery synchronization failure returns before
+calling CUDA and therefore cannot authorize cleanup. Injected launch rejection skips the launch call
+entirely. Injected startup/drain timeout and query faults after launch use a real persistent kernel;
+the tests request stop and only retry cleanup through real `cudaStreamSynchronize`.
+
+Host lifecycle tests execute on the RTX 3070 because the public Runtime requires a real CUDA stream
+and pool. Their *fault decisions* are host simulations; they do not reproduce physical CUDA driver,
+launch, or query failures. Prelaunch allocation/mapping failures and rejected launch are injected
+before CUDA can create device work. The test matrix verifies that these failures do not report
+Active, memory/re-activation admission is rejected while Failed, and recovery requires successful
+real stream synchronization. Startup timeout/query and drain timeout/query retain the live mapping
+until a real stream sync confirms exit. Test builds add three mapped system-scope handshake words:
+the device release-publishes that it reached the cooperative exit point, then waits on acquire
+loads of the host hold/release words. The test waits for that device acknowledgment before checking
+retention, releases the kernel through a host system-scope store, and only then retries real stream
+synchronization. A simulated recovery-sync error retains the ring and pins;
+a subsequent real retry recovers. Persistent wait-query injection exposed a deadlock path: Failed
+recovery synchronized before publishing stop, leaving the persistent kernel waiting forever. Failed
+recovery and shutdown now release-publish stop before real stream synchronization.
+
+Controlled concurrency checkpoints are reached while the named operation owns the Runtime mutex.
+Tests start the competing operation before releasing the owner checkpoint, join every thread, and
+check terminal state/accounting. They cover wait versus submit, drain, and shutdown; submission
+winning before drain; drain winning before a later ordinary submission; and competing drains.
+These gates control host lock ordering only. They do not schedule a device instruction. The wait
+mutex is intentionally held while polling, so the competing call is serialized until completion or
+the existing bounded wait timeout. Submit after a completed drain is accepted on the ordinary
+single-workload path; it is not published into the retired ring.
+
+Ordering edges remain: the Runtime mutex serializes payload construction with admission closure and
+ring retirement; system-scope release publication is observed by the device acquire load before
+payload reads; CTA barriers make all output writes precede the device release completion store; the
+host acquire load that reads that completion precedes the single reference-release transition; and
+stream synchronization confirms launch exit before mapped-ring reclamation. Ring slots are selected
+by ticket modulo capacity and cannot be republished until capacity admission and completion
+observation have freed the slot; tickets reject `UINT32_MAX` exhaustion. CUDA stream order is used
+for kernel launch/exit and pool work, not as a substitute for the mapped-memory system-scope atomics.
+
+The Debug and Release suites physically exercised dispatcher startup, multiple FIFO commands,
+completion while active, queue rejection, buffer pinning, ring reuse, repeated status/wait,
+outstanding-work drain, repeated activation/drain, active shutdown/destruction, and numerical
+results. The separate `--stress-activation-drain 40` GPU mode passed and checks launch, publication,
+completion, and numerical counts across 40 full cycles. The lifecycle suite passed 10 consecutive
+Release runs. Test-injected query/synchronization errors remain host-side simulations; actual CUDA driver
+error paths, actual kernel execution faults, and actual OS allocation failures were not induced.
+ThreadSanitizer was not run: the deterministic tests use CUDA Runtime objects and mapped GPU memory,
+which TSAN cannot validate as device-side synchronization. The test suite does not claim TSAN
+coverage of CUDA execution.

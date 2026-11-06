@@ -1,5 +1,6 @@
 #include "megakernel/runtime.hpp"
 #include "runtime_probe.hpp"
+#include "runtime_test_hooks.hpp"
 
 #include <cuda_runtime_api.h>
 
@@ -9,6 +10,12 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <atomic>
+#include <chrono>
+#include <exception>
+#include <latch>
+#include <thread>
+#include <vector>
 
 namespace {
 constexpr int kSkipped = 77;
@@ -21,9 +28,319 @@ void rejects(F&& operation, const char* message) {
   catch (const std::exception&) { return; }
   throw std::runtime_error(message);
 }
+
+struct DispatcherFixture {
+  static constexpr std::size_t count = 16384;
+  megakernel::Runtime runtime{megakernel::RuntimeConfig{0, {}, 4}};
+  megakernel::BufferHandle a, b, out;
+  megakernel::WorkloadDescriptor work{};
+  DispatcherFixture() {
+    runtime.start();
+    a = runtime.allocate(count * sizeof(float));
+    b = runtime.allocate(count * sizeof(float));
+    out = runtime.allocate(count * sizeof(float));
+    work.operation = megakernel::WorkloadOperation::AddFloat;
+    work.input_a = a;
+    work.input_b = b;
+    work.output = out;
+    work.element_count = count;
+  }
+};
+
+struct ReleaseTestExitHold {
+  megakernel::Runtime& runtime;
+  ~ReleaseTestExitHold() {
+    try { megakernel::detail::testing::release_kernel_exit(runtime); } catch (...) {}
+  }
+};
+
+void test_fault_recovery() {
+  using namespace megakernel::detail::testing;
+  using megakernel::DispatcherState;
+  for (const auto fault : {Fault::HostAlloc, Fault::DeviceMap}) {
+    DispatcherFixture f;
+    arm(fault);
+    rejects([&] { f.runtime.activate_persistent_dispatcher(); }, "prelaunch fault accepted");
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped &&
+                f.runtime.dispatcher_stats().kernel_launch_count == 0,
+            "prelaunch failure did not safely retire the ring");
+    f.runtime.shutdown();
+  }
+
+  {
+    DispatcherFixture f;
+    arm(Fault::LaunchBeforeExecution);
+    rejects([&] { f.runtime.activate_persistent_dispatcher(); }, "injected launch rejection accepted");
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
+            "rejected launch did not remain failed pending stream proof");
+    rejects([&] { (void)f.runtime.allocate(4); }, "failed startup allowed memory operation");
+    f.runtime.drain_persistent_dispatcher();
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped,
+            "real stream completion did not recover rejected launch");
+    f.runtime.shutdown();
+  }
+
+  for (const auto fault : {Fault::StartupTimeout, Fault::StartupQuery}) {
+    DispatcherFixture f;
+    ReleaseTestExitHold release_hold{f.runtime};
+    arm(Fault::HoldExitOnLaunch);
+    arm(fault);
+    rejects([&] { f.runtime.activate_persistent_dispatcher(); }, "startup confirmation fault accepted");
+    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
+            "startup test kernel did not reach explicit exit hold");
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
+            "startup fault falsely reported Active");
+    rejects([&] { f.runtime.activate_persistent_dispatcher(); }, "failed startup allowed reactivation");
+    rejects([&] { f.runtime.release(f.a); }, "failed startup did not retain live buffer ownership");
+    arm(Fault::RecoverySync);
+    rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "injected recovery sync failure accepted");
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
+            "failed recovery sync changed dispatcher state");
+    release_kernel_exit(f.runtime);
+    f.runtime.drain_persistent_dispatcher();
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped,
+            "real retry did not recover startup failure");
+    f.runtime.shutdown();
+  }
+
+  for (const auto fault : {Fault::DrainTimeout, Fault::DrainQuery}) {
+    DispatcherFixture f;
+    ReleaseTestExitHold release_hold{f.runtime};
+    f.runtime.activate_persistent_dispatcher();
+    hold_kernel_exit(f.runtime);
+    const auto submission = f.runtime.submit(f.work);
+    arm(fault);
+    rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "drain fault accepted");
+    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
+            "drain test kernel did not reach explicit exit hold");
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
+            "drain fault did not enter Failed");
+    rejects([&] { f.runtime.release(f.a); }, "failed drain unpinned a referenced buffer");
+    rejects([&] { f.runtime.upload(f.a, nullptr, 0); }, "failed drain allowed memory operation");
+    rejects([&] { f.runtime.activate_persistent_dispatcher(); }, "failed dispatcher reactivation accepted");
+    arm(Fault::RecoverySync);
+    rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "injected recovery sync failure accepted");
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Failed,
+            "unconfirmed recovery reported success");
+    release_kernel_exit(f.runtime);
+    f.runtime.drain_persistent_dispatcher();
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped &&
+                f.runtime.status(submission) == megakernel::SubmissionState::Completed,
+            "real recovery failed to settle and retire command");
+    f.runtime.release(f.a);
+    f.runtime.release(f.b);
+    f.runtime.release(f.out);
+    f.runtime.shutdown();
+  }
+
+  {
+    DispatcherFixture f;
+    ReleaseTestExitHold release_hold{f.runtime};
+    f.runtime.activate_persistent_dispatcher();
+    hold_kernel_exit(f.runtime);
+    const auto submission = f.runtime.submit(f.work);
+    arm(Fault::DrainTimeout);
+    rejects([&] { f.runtime.drain_persistent_dispatcher(); }, "shutdown recovery setup did not fail drain");
+    require(wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5)),
+            "shutdown recovery kernel did not reach explicit exit hold");
+    arm(Fault::RecoverySync);
+    rejects([&] { f.runtime.shutdown(); }, "injected shutdown synchronization failure accepted");
+    require(!f.runtime.is_running(), "failed shutdown restored runtime admission");
+    rejects([&] { f.runtime.release(f.a); }, "failed shutdown released a live buffer pin");
+    release_kernel_exit(f.runtime);
+    f.runtime.shutdown();
+    require(f.runtime.dispatcher_stats().state == DispatcherState::Stopped &&
+                f.runtime.status(submission) == megakernel::SubmissionState::Completed,
+            "shutdown retry did not confirm exit and settle submission");
+  }
+
+  {
+    DispatcherFixture f;
+    ReleaseTestExitHold release_hold{f.runtime};
+    f.runtime.activate_persistent_dispatcher();
+    hold_kernel_exit(f.runtime);
+    const auto submission = f.runtime.submit(f.work);
+    arm(Fault::WaitQuery);
+    rejects([&] { f.runtime.wait(submission); }, "injected wait query failure accepted");
+    rejects([&] { f.runtime.release(f.a); }, "wait query failure released a live reference");
+    std::exception_ptr drain_error;
+    std::thread drainer([&] { try { f.runtime.drain_persistent_dispatcher(); } catch (...) { drain_error = std::current_exception(); } });
+    const bool exit_held = wait_for_kernel_exit_hold(f.runtime, std::chrono::seconds(5));
+    if (!exit_held) { release_kernel_exit(f.runtime); drainer.join(); throw std::runtime_error("wait-fault kernel did not reach exit hold"); }
+    release_kernel_exit(f.runtime);
+    drainer.join();
+    if (drain_error) std::rethrow_exception(drain_error);
+    require(f.runtime.status(submission) == megakernel::SubmissionState::Completed,
+            "stream-confirmed completion was not recovered after wait query failure");
+    f.runtime.shutdown();
+  }
 }
 
-int main() {
+template <class F, class G>
+void run_competing(megakernel::detail::testing::Point held_point, F&& held,
+                   G&& contender, const char* message) {
+  using namespace megakernel::detail::testing;
+  Gate gate;
+  set_gate(held_point, &gate);
+  std::atomic<bool> contender_done = false;
+  std::latch contender_started(1);
+  std::exception_ptr first_error, second_error;
+  std::thread first([&] { try { held(); } catch (...) { first_error = std::current_exception(); } });
+  const bool reached = gate.wait_until_reached(std::chrono::seconds(5));
+  if (!reached) { gate.release(); first.join(); throw std::runtime_error("lifecycle checkpoint not reached"); }
+  std::thread second([&] {
+    contender_started.count_down();
+    try { contender(); } catch (...) { second_error = std::current_exception(); }
+    contender_done = true;
+  });
+  contender_started.wait();
+  const bool blocked_while_gate_owns_runtime = !contender_done.load();
+  gate.release();
+  first.join();
+  second.join();
+  if (first_error) std::rethrow_exception(first_error);
+  if (second_error) std::rethrow_exception(second_error);
+  require(blocked_while_gate_owns_runtime, message);
+}
+
+void test_host_interleavings() {
+  using namespace megakernel::detail::testing;
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    const auto handle = f.runtime.submit(f.work);
+    run_competing(Point::WaitLocked, [&] { f.runtime.wait(handle); }, [&] { (void)f.runtime.submit(f.work); },
+                  "submit was not serialized behind persistent wait");
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    const auto handle = f.runtime.submit(f.work);
+    run_competing(Point::WaitLocked, [&] { f.runtime.wait(handle); }, [&] { f.runtime.drain_persistent_dispatcher(); },
+                  "drain was not serialized behind persistent wait");
+    require(f.runtime.dispatcher_stats().state == megakernel::DispatcherState::Stopped &&
+                f.runtime.status(handle) == megakernel::SubmissionState::Completed,
+            "wait/drain terminal state mismatch");
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    const auto handle = f.runtime.submit(f.work);
+    run_competing(Point::WaitLocked, [&] { f.runtime.wait(handle); }, [&] { f.runtime.shutdown(); },
+                  "shutdown was not serialized behind persistent wait");
+    require(!f.runtime.is_running() && f.runtime.status(handle) == megakernel::SubmissionState::Completed,
+            "wait/shutdown terminal outcome mismatch");
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    std::atomic<bool> published = false;
+    Gate submit_gate;
+    set_gate(Point::SubmitLocked, &submit_gate);
+    std::exception_ptr submit_error, drain_error;
+    std::thread submitter([&] { try { (void)f.runtime.submit(f.work); published = true; } catch (...) { submit_error = std::current_exception(); } });
+    const bool reached = submit_gate.wait_until_reached(std::chrono::seconds(5));
+    if (!reached) { submit_gate.release(); submitter.join(); throw std::runtime_error("submit checkpoint not reached"); }
+    std::thread drainer([&] { try { f.runtime.drain_persistent_dispatcher(); } catch (...) { drain_error = std::current_exception(); } });
+    submit_gate.release();
+    submitter.join();
+    drainer.join();
+    if (submit_error) std::rethrow_exception(submit_error);
+    if (drain_error) std::rethrow_exception(drain_error);
+    require(published && f.runtime.dispatcher_stats().commands_published == 1 &&
+                f.runtime.dispatcher_stats().commands_completed == 1,
+            "submission admitted before drain was not completed exactly once");
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    Gate drain_gate;
+    set_gate(Point::DrainStopPublished, &drain_gate);
+    std::exception_ptr drain_error, submit_error;
+    std::thread drainer([&] { try { f.runtime.drain_persistent_dispatcher(); } catch (...) { drain_error = std::current_exception(); } });
+    const bool reached = drain_gate.wait_until_reached(std::chrono::seconds(5));
+    if (!reached) { drain_gate.release(); drainer.join(); throw std::runtime_error("drain stop checkpoint not reached"); }
+    std::atomic<bool> ordinary_accepted = false;
+    std::thread submitter([&] { try { (void)f.runtime.submit(f.work); ordinary_accepted = true; } catch (...) { submit_error = std::current_exception(); } });
+    drain_gate.release();
+    drainer.join();
+    submitter.join();
+    if (drain_error) std::rethrow_exception(drain_error);
+    if (submit_error) std::rethrow_exception(submit_error);
+    require(ordinary_accepted && f.runtime.dispatcher_stats().commands_published == 0,
+            "post-drain submit did not follow documented ordinary dispatch policy");
+    f.runtime.synchronize();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    Gate gate;
+    set_gate(Point::DrainLocked, &gate);
+    std::exception_ptr e1, e2;
+    std::thread first([&] { try { f.runtime.drain_persistent_dispatcher(); } catch (...) { e1 = std::current_exception(); } });
+    const bool reached = gate.wait_until_reached(std::chrono::seconds(5));
+    if (!reached) { gate.release(); first.join(); throw std::runtime_error("first drain checkpoint not reached"); }
+    std::thread second([&] { try { f.runtime.drain_persistent_dispatcher(); } catch (...) { e2 = std::current_exception(); } });
+    gate.release();
+    first.join();
+    second.join();
+    if (e1) std::rethrow_exception(e1);
+    if (e2) std::rethrow_exception(e2);
+    require(f.runtime.dispatcher_stats().state == megakernel::DispatcherState::Stopped,
+            "competing drains did not converge to Stopped");
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+}
+
+void test_activation_drain_stress(unsigned cycles) {
+  constexpr std::size_t count = 256;
+  constexpr std::size_t bytes = count * sizeof(float);
+  megakernel::Runtime runtime({0, {bytes * 3, 64}, 2});
+  runtime.start();
+  const auto a = runtime.allocate(bytes);
+  const auto b = runtime.allocate(bytes);
+  const auto out = runtime.allocate(bytes);
+  std::vector<float> left(count), right(count), result(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    left[i] = static_cast<float>(i) * 0.25F;
+    right[i] = static_cast<float>(i) * 0.5F + 1.0F;
+  }
+  runtime.upload(a, left.data(), bytes);
+  runtime.upload(b, right.data(), bytes);
+  megakernel::WorkloadDescriptor work{};
+  work.operation = megakernel::WorkloadOperation::AddFloat;
+  work.input_a = a;
+  work.input_b = b;
+  work.output = out;
+  work.element_count = count;
+  for (unsigned i = 0; i < cycles; ++i) {
+    runtime.activate_persistent_dispatcher();
+    const auto submission = runtime.submit(work);
+    runtime.wait(submission);
+    require(runtime.status(submission) == megakernel::SubmissionState::Completed,
+            "activation/drain stress submission did not complete");
+    runtime.drain_persistent_dispatcher();
+  }
+  const auto stats = runtime.dispatcher_stats();
+  require(stats.state == megakernel::DispatcherState::Stopped &&
+              stats.kernel_launch_count == cycles && stats.commands_published == cycles &&
+              stats.commands_completed == cycles,
+          "activation/drain stress lost or replayed commands");
+  runtime.download(out, result.data(), bytes);
+  for (std::size_t i = 0; i < count; ++i)
+    require(std::abs(result[i] - (left[i] + right[i])) < 1e-6F,
+            "activation/drain stress numerical result mismatch");
+  runtime.shutdown();
+}
+}
+
+int main(int argc, char** argv) {
   int device_count = 0;
   const auto discovery = cudaGetDeviceCount(&device_count);
   if (discovery == cudaErrorNoDevice || discovery == cudaErrorInsufficientDriver ||
@@ -37,6 +354,16 @@ int main() {
   }
 
   try {
+    if (argc == 3 && std::string(argv[1]) == "--stress-activation-drain") {
+      const auto cycles = static_cast<unsigned>(std::stoul(argv[2]));
+      if (cycles == 0 || cycles > 200) throw std::invalid_argument("stress cycles must be 1..200");
+      test_activation_drain_stress(cycles);
+      std::printf("PASS: bounded activation/drain stress cycles=%u\n", cycles);
+      return 0;
+    }
+    if (argc != 1) throw std::invalid_argument("unknown GPU test arguments");
+    test_fault_recovery();
+    test_host_interleavings();
     int pools_supported = 0;
     auto error = cudaDeviceGetAttribute(&pools_supported, cudaDevAttrMemoryPoolsSupported, 0);
     if (error != cudaSuccess) throw std::runtime_error(std::string("Pool capability query: ") + cudaGetErrorString(error));

@@ -19,6 +19,11 @@ struct alignas(64) PersistentCommandRing {
   alignas(4) std::uint32_t stop = 0;
   alignas(4) std::uint32_t kernel_state = 0;
   std::uint32_t capacity = kPersistentRingCapacity;
+#ifdef MEGAKERNEL_TESTING
+  alignas(4) std::uint32_t test_hold_exit = 0;
+  alignas(4) std::uint32_t test_release_exit = 0;
+  alignas(4) std::uint32_t test_exit_waiting = 0;
+#endif
   PersistentCommand commands[kPersistentRingCapacity]{};
 };
 

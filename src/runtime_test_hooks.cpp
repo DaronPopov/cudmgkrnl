@@ -1,0 +1,48 @@
+#include "runtime_test_hooks.hpp"
+
+namespace megakernel::detail::testing {
+namespace {
+std::mutex mutex;
+bool armed[10]{};
+Gate* gates[4]{};
+}
+
+bool Gate::wait_until_reached(std::chrono::milliseconds timeout) {
+  std::unique_lock lock(mutex_);
+  return cv_.wait_for(lock, timeout, [&] { return reached_; });
+}
+void Gate::release() {
+  std::lock_guard lock(mutex_);
+  released_ = true;
+  cv_.notify_all();
+}
+void arm(Fault fault) {
+  std::lock_guard lock(mutex);
+  armed[static_cast<unsigned>(fault)] = true;
+}
+void set_gate(Point point, Gate* gate) {
+  std::lock_guard lock(mutex);
+  gates[static_cast<unsigned>(point)] = gate;
+}
+bool consume(Fault fault) {
+  std::lock_guard lock(mutex);
+  auto& value = armed[static_cast<unsigned>(fault)];
+  const bool result = value;
+  value = false;
+  return result;
+}
+void checkpoint(Point point) {
+  Gate* gate;
+  {
+    std::lock_guard lock(mutex);
+    gate = gates[static_cast<unsigned>(point)];
+  }
+  if (!gate) return;
+  std::unique_lock lock(gate->mutex_);
+  gate->reached_ = true;
+  gate->cv_.notify_all();
+  gate->cv_.wait_for(lock, std::chrono::seconds(10), [&] { return gate->released_; });
+  lock.unlock();
+  set_gate(point, nullptr);
+}
+}  // namespace megakernel::detail::testing

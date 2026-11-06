@@ -2,6 +2,9 @@
 #include "megakernel/memory/device_allocation.hpp"
 #include "runtime_probe.hpp"
 #include "persistent_dispatcher.hpp"
+#ifdef MEGAKERNEL_TESTING
+#include "runtime_test_hooks.hpp"
+#endif
 
 #include <cuda/atomic>
 #include <cuda_runtime_api.h>
@@ -23,6 +26,9 @@ namespace megakernel {
 namespace detail {
 void launch_add_kernel(cudaStream_t, const float*, const float*, float*, std::size_t);
 }
+#ifdef MEGAKERNEL_TESTING
+namespace testing = detail::testing;
+#endif
 namespace {
 std::atomic<std::uint64_t> next_runtime_id{1};
 constexpr std::size_t kMaxSubmissionCapacity = 1024;
@@ -180,19 +186,39 @@ struct Runtime::Impl {
       return;
     }
     dispatcher_state = DispatcherState::Draining;
+#ifdef MEGAKERNEL_TESTING
+    testing::checkpoint(testing::Point::DrainLocked);
+#endif
     system_store(host_ring->stop, 1);
+#ifdef MEGAKERNEL_TESTING
+    testing::checkpoint(testing::Point::DrainStopPublished);
+    if (testing::consume(testing::Fault::DrainTimeout)) {
+      dispatcher_state = DispatcherState::Failed;
+      throw std::runtime_error("Injected drain timeout; GPU resources retained");
+    }
+    if (testing::consume(testing::Fault::DrainQuery)) {
+      dispatcher_state = DispatcherState::Failed;
+      throw std::runtime_error("Injected stream query failure during drain; kernel exit unconfirmed");
+    }
+#endif
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (system_load(host_ring->kernel_state) != 2) {
       const auto query = cudaStreamQuery(stream);
       if (query != cudaSuccess && query != cudaErrorNotReady) {
         dispatcher_state = DispatcherState::Failed;
-        throw cuda_failure("Persistent dispatcher execution", query);
+        throw cuda_failure("Persistent dispatcher stream query (kernel exit unconfirmed)", query);
       }
-      if (std::chrono::steady_clock::now() >= deadline)
+      if (std::chrono::steady_clock::now() >= deadline) {
+        dispatcher_state = DispatcherState::Failed;
         throw std::runtime_error("Timed out waiting for cooperative dispatcher drain; GPU resources retained");
+      }
       std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
-    check_cuda("Persistent dispatcher kernel exit", cudaStreamSynchronize(stream));
+    const auto sync = cudaStreamSynchronize(stream);
+    if (sync != cudaSuccess) {
+      dispatcher_state = DispatcherState::Failed;
+      throw cuda_failure("Persistent dispatcher stream synchronization (kernel exit unconfirmed)", sync);
+    }
     observe_persistent();
     const auto published = system_load(host_ring->published);
     const auto completed = system_load(host_ring->completed);
@@ -422,6 +448,9 @@ void Runtime::download(BufferHandle handle, void* destination, std::size_t bytes
 SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
   const auto required_bytes = validate_workload_shape(workload);
   std::lock_guard lock(impl_->mutex);
+#ifdef MEGAKERNEL_TESTING
+  testing::checkpoint(testing::Point::SubmitLocked);
+#endif
   if (!impl_->admitted) throw std::logic_error("Workload submission requires Running state");
   if (impl_->dispatcher_state == DispatcherState::Starting ||
       impl_->dispatcher_state == DispatcherState::Draining ||
@@ -533,13 +562,23 @@ SubmissionState Runtime::status(SubmissionHandle handle) const {
 
 void Runtime::wait(SubmissionHandle handle) {
   std::lock_guard lock(impl_->mutex);
-  impl_->observe_persistent();
+#ifdef MEGAKERNEL_TESTING
+  testing::checkpoint(testing::Point::WaitLocked);
+#endif
   if (!handle.valid()) throw std::invalid_argument("Invalid submission handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
   if (handle.slot_ >= impl_->submissions.size()) throw std::out_of_range("Unknown submission slot");
   auto& requested = impl_->submissions[handle.slot_];
   if (!requested.initialized || requested.generation != handle.generation_)
     throw std::logic_error("Stale submission handle");
+#ifdef MEGAKERNEL_TESTING
+  if (requested.persistent && requested.status == SubmissionState::Executing &&
+      testing::consume(testing::Fault::WaitQuery)) {
+    impl_->dispatcher_state = DispatcherState::Failed;
+    throw std::runtime_error("Injected stream query failure during wait; completion unconfirmed");
+  }
+#endif
+  impl_->observe_persistent();
   if (requested.status == SubmissionState::Completed) return;
   if (requested.status == SubmissionState::Cancelled)
     throw std::logic_error("Submission was cancelled during shutdown");
@@ -556,9 +595,7 @@ void Runtime::wait(SubmissionHandle handle) {
       const auto query = cudaStreamQuery(impl_->stream);
       if (query != cudaSuccess && query != cudaErrorNotReady) {
         impl_->dispatcher_state = DispatcherState::Failed;
-        impl_->fail_executing(cudaGetErrorString(query));
-        requested.error = cudaGetErrorString(query);
-        throw cuda_failure("Persistent workload completion", query);
+        throw cuda_failure("Persistent workload stream query (completion unconfirmed)", query);
       }
       if (std::chrono::steady_clock::now() >= deadline)
         throw std::runtime_error("Timed out waiting for persistent command completion; resources remain pinned");
@@ -585,7 +622,8 @@ void Runtime::activate_persistent_dispatcher() {
     throw std::logic_error("Persistent dispatcher activation requires Running state");
   if (impl_->host_ring || impl_->dispatcher_state == DispatcherState::Active ||
       impl_->dispatcher_state == DispatcherState::Starting ||
-      impl_->dispatcher_state == DispatcherState::Draining)
+      impl_->dispatcher_state == DispatcherState::Draining ||
+      impl_->dispatcher_state == DispatcherState::Failed)
     throw std::logic_error("Persistent dispatcher is already active or awaiting cleanup");
   if (!impl_->queue.empty())
     throw std::logic_error("Persistent dispatcher activation requires all submissions to be settled");
@@ -604,20 +642,42 @@ void Runtime::activate_persistent_dispatcher() {
   void* host_memory = nullptr;
   bool launch_attempted = false;
   try {
+#ifdef MEGAKERNEL_TESTING
+    if (testing::consume(testing::Fault::HostAlloc))
+      throw std::runtime_error("Injected mapped host allocation failure");
+#endif
     check_cuda("Persistent command ring allocation", cudaHostAlloc(
         &host_memory, sizeof(detail::PersistentCommandRing), cudaHostAllocMapped | cudaHostAllocPortable));
     impl_->host_ring = new (host_memory) detail::PersistentCommandRing{};
     impl_->host_ring->capacity = static_cast<std::uint32_t>(impl_->config.submission_capacity);
     void* device_memory = nullptr;
+#ifdef MEGAKERNEL_TESTING
+    if (testing::consume(testing::Fault::DeviceMap))
+      throw std::runtime_error("Injected mapped device pointer failure");
+#endif
     check_cuda("Persistent command ring device mapping", cudaHostGetDevicePointer(
         &device_memory, host_memory, 0));
     impl_->device_ring = static_cast<detail::PersistentCommandRing*>(device_memory);
+#ifdef MEGAKERNEL_TESTING
+    if (testing::consume(testing::Fault::HoldExitOnLaunch))
+      system_store(impl_->host_ring->test_hold_exit, 1);
+#endif
     launch_attempted = true;
+#ifdef MEGAKERNEL_TESTING
+    if (testing::consume(testing::Fault::LaunchBeforeExecution))
+      throw std::runtime_error("Injected launch rejection before kernel execution");
+#endif
     detail::launch_persistent_dispatcher(impl_->device_ring, impl_->stream);
     check_cuda("Persistent dispatcher kernel launch", cudaGetLastError());
     ++impl_->kernel_launch_count;
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+#ifdef MEGAKERNEL_TESTING
+    if (testing::consume(testing::Fault::StartupTimeout))
+      throw std::runtime_error("Injected startup confirmation timeout; GPU resources retained");
+    if (testing::consume(testing::Fault::StartupQuery))
+      throw std::runtime_error("Injected startup stream query failure; kernel exit unconfirmed");
+#endif
     while (system_load(impl_->host_ring->kernel_state) != 1) {
       const auto query = cudaStreamQuery(impl_->stream);
       if (query != cudaSuccess && query != cudaErrorNotReady)
@@ -651,6 +711,38 @@ void Runtime::drain_persistent_dispatcher() {
     return;
   if (!impl_->stream) throw std::logic_error("Persistent dispatcher has no runtime stream");
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+#ifdef MEGAKERNEL_TESTING
+  testing::checkpoint(testing::Point::DrainLocked);
+#endif
+  // A previous timeout/query error is not evidence that the kernel stopped.
+  // Synchronization is the recovery proof; only then may drain inspect and free the ring.
+  if (impl_->dispatcher_state == DispatcherState::Failed && impl_->host_ring) {
+    // Failed may originate from a waiter query error while the kernel is still
+    // waiting for commands. Close it cooperatively before waiting for stream exit.
+    system_store(impl_->host_ring->stop, 1);
+#ifdef MEGAKERNEL_TESTING
+    if (testing::consume(testing::Fault::RecoverySync))
+      throw std::runtime_error("Injected recovery synchronization failure; kernel exit unconfirmed");
+#endif
+    const auto sync = cudaStreamSynchronize(impl_->stream);
+    if (sync != cudaSuccess)
+      throw cuda_failure("Persistent dispatcher recovery synchronization (kernel exit unconfirmed)", sync);
+    impl_->observe_persistent();
+    if (system_load(impl_->host_ring->kernel_state) != 2) {
+      // A rejected launch can leave state zero; a successful stream sync proves no work remains.
+      const auto published = system_load(impl_->host_ring->published);
+      const auto completed = system_load(impl_->host_ring->completed);
+      if (published != completed || !impl_->queue.empty()) {
+        impl_->dispatcher_state = DispatcherState::Failed;
+        throw std::runtime_error("Dispatcher stream retired without settling published commands");
+      }
+      check_cuda("Persistent command ring release", cudaFreeHost(impl_->host_ring));
+      impl_->host_ring = nullptr;
+      impl_->device_ring = nullptr;
+      impl_->dispatcher_state = DispatcherState::Stopped;
+      return;
+    }
+  }
   impl_->drain_dispatcher();
 }
 
@@ -699,7 +791,30 @@ void Runtime::shutdown() {
     return;
   }
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
-  if (impl_->host_ring) impl_->drain_dispatcher();
+  if (impl_->host_ring) {
+    if (impl_->dispatcher_state == DispatcherState::Failed) {
+      system_store(impl_->host_ring->stop, 1);
+#ifdef MEGAKERNEL_TESTING
+      if (testing::consume(testing::Fault::RecoverySync))
+        throw std::runtime_error("Injected shutdown recovery synchronization failure; kernel exit unconfirmed");
+#endif
+      const auto recovery = cudaStreamSynchronize(impl_->stream);
+      if (recovery != cudaSuccess)
+        throw cuda_failure("Persistent dispatcher shutdown recovery (kernel exit unconfirmed)", recovery);
+      impl_->observe_persistent();
+      if (system_load(impl_->host_ring->kernel_state) != 2) {
+        const auto published = system_load(impl_->host_ring->published);
+        const auto completed = system_load(impl_->host_ring->completed);
+        if (published != completed || !impl_->queue.empty())
+          throw std::runtime_error("Dispatcher shutdown recovery found unsettled published commands");
+        check_cuda("Persistent command ring release", cudaFreeHost(impl_->host_ring));
+        impl_->host_ring = nullptr;
+        impl_->device_ring = nullptr;
+        impl_->dispatcher_state = DispatcherState::Stopped;
+      }
+    }
+    if (impl_->host_ring) impl_->drain_dispatcher();
+  }
   const auto completion = cudaStreamSynchronize(impl_->stream);
   if (completion != cudaSuccess) {
     impl_->fail_executing(cudaGetErrorString(completion));
@@ -766,5 +881,30 @@ void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHan
                       static_cast<float*>(out.allocation.data()), count);
   check_cuda("Runtime probe kernel launch", cudaGetLastError());
 }
+#ifdef MEGAKERNEL_TESTING
+namespace testing {
+void hold_kernel_exit(Runtime& runtime) {
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring) throw std::logic_error("Test exit hold requires an active dispatcher");
+  system_store(ring->test_release_exit, 0);
+  system_store(ring->test_hold_exit, 1);
+}
+void release_kernel_exit(Runtime& runtime) {
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring) throw std::logic_error("Test exit release requires a retained dispatcher ring");
+  system_store(ring->test_release_exit, 1);
+  system_store(ring->test_hold_exit, 0);
+}
+bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  auto* ring = runtime.impl_->host_ring;
+  while (ring && system_load(ring->test_exit_waiting) == 0) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::microseconds(50));
+  }
+  return ring != nullptr;
+}
+}  // namespace testing
+#endif
 }  // namespace detail
 }  // namespace megakernel
