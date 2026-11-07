@@ -1,4 +1,5 @@
 #include "persistent_dispatcher.hpp"
+#include "mapped_operations.cuh"
 
 #include <cuda/atomic>
 #include <cuda_runtime.h>
@@ -7,7 +8,7 @@ namespace cudmgkrnl::detail {
 namespace {
 
 __global__ void persistent_kernel(PersistentCommandRing* ring) {
-  __shared__ PersistentCommand command;
+  __shared__ DeviceCommand command;
   __shared__ std::uint32_t ticket;
   __shared__ std::uint32_t should_exit;
   if (threadIdx.x == 0) {
@@ -64,7 +65,7 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
     __syncthreads();
 #endif
     for (std::uint64_t i = threadIdx.x; i < command.element_count; i += blockDim.x)
-      command.output[i] = command.input_a[i] + command.input_b[i];
+      execute_device_command(command, i);
     __syncthreads();
     if (threadIdx.x == 0) {
       consumed = ticket;

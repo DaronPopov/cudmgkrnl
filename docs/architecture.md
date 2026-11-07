@@ -138,16 +138,19 @@ within that runtime; transferring arena ownership across runtime boundaries rema
 PASS 01 implements the runtime-owned stream lifecycle. PASS 02 adds generation-checked handles and
 runtime-owned buffers. PASS 03 backs those buffers with one CUDA memory pool, logical budget
 accounting, pool statistics, and stream-ordered retirement. PASS 05 adds an optional persistent
-AddFloat dispatcher. PASS 07 adds sequential epoch identity and authority over that dispatcher;
+AddFloat dispatcher, extended by MAPPER PASS 02 to two mapped operations. PASS 07 adds sequential
+epoch identity and authority over that dispatcher;
 switching between execution regimes remains future work.
 
 ### Implemented in PASS 04: bounded workload admission
 
-The public workload descriptor currently supports one known operation: elementwise `AddFloat`.
+The legacy public workload descriptor supports elementwise `AddFloat`; the mapping descriptor
+supports `Saxpy` and `ClampedAffine` under Independent scope.
 It names two input handles, one output handle, an element count, and access modes. Admission accepts
 only `Read`, `Read`, `Write`, rejects output/input aliasing, checks the element byte-count for
 overflow, validates all handle runtime identities and generations, and verifies every buffer is
-large enough. There is no arbitrary kernel callback or operation registry.
+large enough. There is no arbitrary kernel callback or dynamic operation registry. Mapped operation
+IDs are a fixed compile-time dispatch set.
 
 `RuntimeConfig::submission_capacity` defaults to 16 and must be in the fixed range 1 through 1024.
 The runtime preallocates that many completion records and queue entries at startup. `submit()`
@@ -174,15 +177,17 @@ within `submit()`, so no accepted host-queued but unlaunched work remains at shu
 launch failure is recorded as Failed. A failed drain leaves dependencies intact for a retry. Calls
 serialize with each other; there is no worker thread or second stream.
 
-The ordinary path remains the reference path: each admitted `AddFloat` launches its specialized
-kernel on the runtime stream. PASS 05 adds an explicitly activated persistent path below.
+The ordinary path remains the reference path: admitted AddFloat launches its specialized kernel;
+mapped operations launch their shared device bodies on the runtime stream. PASS 05 adds an explicitly
+activated persistent path below.
 
-### Implemented in PASS 05: persistent AddFloat dispatcher
+### Implemented in PASS 05 and extended in MAPPER PASS 02: persistent dispatcher
 
 `activate_persistent_dispatcher()` is opt-in and requires all ordinary submissions to be settled.
 It launches one persistent kernel on the same runtime-owned stream. The kernel is one 128-thread
 CTA, so it does not require a grid-wide barrier or occupy the whole GPU. Thread 0 consumes commands
-in FIFO order; the CTA cooperatively performs each bounded `AddFloat`, then publishes its completion.
+in FIFO order; the CTA cooperatively performs bounded AddFloat, SAXPY, or clamped affine work, then
+publishes completion.
 Commands submitted after activation are handled by the same launch. `kernel_launch_count` is
 cumulative for the Runtime lifetime and lets callers verify activation count. Published/completed
 counters are cumulative diagnostic counts; command sequence numbers restart at zero for each
@@ -191,8 +196,9 @@ the host has not yet observed.
 
 The transport is one fixed-size `cudaHostAllocMapped` pinned ring, capped by the already bounded
 `submission_capacity` (maximum 1024). The host is the sole producer and the CTA is the sole consumer;
-Runtime calls serialize through its mutex. A ring slot contains only resolved device addresses and
-the element count. Public handles are validated and buffers pinned by the host before a command is
+Runtime calls serialize through its mutex. A ring slot contains a 48-byte fixed tagged command with
+resolved device addresses, logical block size, scalar arguments, and element count. Public handles
+are validated and buffers pinned by the host before a command is
 published. Device code never resolves public identities. Submission records and ring slots are
 separate: submission records are reusable only after terminal completion and generation advance;
 ring slots are reusable only after the device completion sequence proves the prior command finished.
@@ -201,7 +207,7 @@ Publication uses aligned 32-bit `cuda::atomic_ref` system-scope release stores a
 the mapped ring's producer sequence, completion sequence, stop flag, and startup state. The host
 writes the full command before release-publishing its sequence; the device acquire-load observes
 that payload before reading it. The device stores completion only after all CTA threads finish the
-addition; the host acquire-load observes the completed result before releasing buffer pins or
+selected operation; the host acquire-load observes completion before releasing buffer pins or
 reusing the ring slot. The ring uses monotonic 32-bit tickets within an activation and rejects
 sequence exhaustion instead of wrapping. No cross-agent read-modify-write atomics are used. The
 device must report mapped-host-memory support; otherwise activation is rejected. This relies on
@@ -231,10 +237,10 @@ Draining, or Failed. Prepare buffers and transfers before activation; drain befo
 operations. This avoids queueing a memory-pool operation behind a kernel that waits for host commands.
 Ordinary per-workload CUDA launches remain available when the persistent dispatcher is inactive.
 
-The persistent regime is a single-CTA AddFloat command processor, not an unbounded kernel, a
-general GPU scheduler, or epoch switching. Its fixed ring and single block trade throughput and
-multi-operation flexibility for a small verifiable first dispatcher. Custom suballocation, multiple
-pools, and multi-CTA scheduling remain future work.
+The persistent regime is a single-CTA fixed-operation command processor, not an unbounded kernel, a
+general GPU scheduler, or arbitrary CUDA kernel execution. Its fixed ring and single block trade
+throughput for a bounded verifiable dispatcher. Custom suballocation, multiple pools, and multi-CTA
+scheduling remain future work.
 
 ### PASS 06 lifecycle clarification
 
@@ -336,7 +342,7 @@ coverage of CUDA execution.
 
 ### PASS 07: sequential EBU execution epochs
 
-An execution epoch is one bounded activation of the existing persistent AddFloat dispatcher. It is
+An execution epoch is one bounded activation of the existing persistent command dispatcher. It is
 an execution authority, not an allocation owner: the runtime's single CUDA pool and its buffers
 survive epoch retirement. The runtime admits at most one current epoch. A successor can begin only
 after the prior epoch is `Retired` and its ring is gone.

@@ -5,7 +5,7 @@ namespace {
 std::mutex mutex;
 std::condition_variable contention_cv;
 unsigned contention_count = 0;
-bool armed[11]{};
+bool armed[12]{};
 Gate* gates[5]{};
 }
 

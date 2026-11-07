@@ -1,4 +1,5 @@
 #include "cudmgkrnl/runtime.hpp"
+#include "cudmgkrnl/mapping/workload.hpp"
 #include "cuda/persistent_dispatcher.hpp"
 #include "execution/epoch_history.hpp"
 #include "execution/submission_records.hpp"
@@ -21,12 +22,14 @@
 #include <string>
 #include <thread>
 #include <chrono>
+#include <cmath>
 #include <utility>
 #include <vector>
 
 namespace cudmgkrnl {
 namespace detail {
 void launch_add_kernel(cudaStream_t, const float*, const float*, float*, std::size_t);
+void launch_mapped_kernel(cudaStream_t, DeviceCommand);
 #ifdef CUDMGKRNL_TESTING
 void launch_probe_kernel(cudaStream_t, const float*, float*, std::size_t);
 #endif
@@ -104,11 +107,13 @@ struct Runtime::Impl {
   };
   void release_references(detail::SubmissionRecord& record) {
     if (!record.references_held) return;
-    for (const auto handle : record.references) {
+    for (std::size_t i = 0; i < record.reference_count; ++i) {
+      const auto handle = record.references[i];
       auto& slot = slots[handle.slot_];
       if (slot.generation == handle.generation_ && slot.in_flight != 0) --slot.in_flight;
     }
     record.references_held = false;
+    record.reference_count = 0;
   }
   std::string settle_submissions() {
     std::string first_failure;
@@ -546,6 +551,15 @@ SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
   return submit_impl(workload, nullptr);
 }
 
+SubmissionHandle Runtime::submit(const mapping::MappedWorkloadDescriptor& workload) {
+  return submit_mapped_impl(workload, nullptr);
+}
+
+SubmissionHandle Runtime::submit(EpochHandle epoch,
+                                 const mapping::MappedWorkloadDescriptor& workload) {
+  return submit_mapped_impl(workload, &epoch);
+}
+
 SubmissionHandle Runtime::submit(EpochHandle epoch, const WorkloadDescriptor& workload) {
   return submit_impl(workload, &epoch);
 }
@@ -620,6 +634,8 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
   record.status = SubmissionState::Submitted;
   record.workload = workload;
   record.references = {workload.input_a, workload.input_b, workload.output};
+  record.reference_count = 3;
+  record.mapped = false;
   record.error.clear();
   record.persistent = persistent;
   record.epoch_generation = epoch_generation;
@@ -637,10 +653,14 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
   if (persistent) {
     const auto ticket = system_load(impl_->host_ring->published) + 1;
     const auto slot_index = (ticket - 1) % impl_->host_ring->capacity;
-    impl_->host_ring->commands[slot_index] = {
-        static_cast<const float*>(a.allocation.data()),
-        static_cast<const float*>(b.allocation.data()),
-        static_cast<float*>(out.allocation.data()), workload.element_count};
+    detail::DeviceCommand command{};
+    command.operation = detail::DeviceOperation::AddFloat;
+    command.logical_block_size = 128;
+    command.element_count = workload.element_count;
+    command.arguments.add_float = {static_cast<const float*>(a.allocation.data()),
+                                   static_cast<const float*>(b.allocation.data()),
+                                   static_cast<float*>(out.allocation.data())};
+    impl_->host_ring->commands[slot_index] = command;
     record.persistent_ticket = ticket;
     system_store(impl_->host_ring->published, ticket);
     ++impl_->commands_published;
@@ -649,6 +669,132 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
     detail::launch_add_kernel(impl_->stream, static_cast<const float*>(a.allocation.data()),
                               static_cast<const float*>(b.allocation.data()),
                               static_cast<float*>(out.allocation.data()), workload.element_count);
+    const auto launch_error = cudaGetLastError();
+    if (launch_error != cudaSuccess) {
+      record.status = SubmissionState::Failed;
+      record.error = cudaGetErrorString(launch_error);
+    }
+  }
+  return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
+                          impl_->identity, epoch_generation);
+}
+
+SubmissionHandle Runtime::submit_mapped_impl(
+    const mapping::MappedWorkloadDescriptor& workload, const EpochHandle* required_epoch) {
+  if (workload.scope != mapping::ExecutionScope::Independent)
+    throw std::invalid_argument("Persistent mapped execution supports only Independent scope");
+  if (workload.operation != mapping::Operation::Saxpy &&
+      workload.operation != mapping::Operation::ClampedAffine)
+    throw std::invalid_argument("Unsupported mapped operation");
+  if (!workload.geometry.valid())
+    throw std::invalid_argument("Mapped logical geometry must have positive work and block sizes");
+  if (workload.geometry.work_items > kMaxAddElements ||
+      workload.geometry.work_items > std::numeric_limits<std::size_t>::max() / sizeof(float))
+    throw std::out_of_range("Mapped workload exceeds the bounded element range");
+  if (!workload.input.valid() || !workload.output.valid())
+    throw std::invalid_argument("Mapped workload is missing a buffer handle");
+  if (workload.operation == mapping::Operation::Saxpy) {
+    if (!std::isfinite(workload.alpha)) throw std::invalid_argument("SAXPY alpha must be finite");
+  } else if (!std::isfinite(workload.scale) || !std::isfinite(workload.bias) ||
+             !std::isfinite(workload.lower) || !std::isfinite(workload.upper) ||
+             workload.lower > workload.upper) {
+    throw std::invalid_argument("Clamped affine arguments must be finite and ordered");
+  }
+  const auto required_bytes = static_cast<std::size_t>(workload.geometry.work_items) * sizeof(float);
+  auto lock = lock_runtime_mutex(impl_->mutex);
+#ifdef CUDMGKRNL_TESTING
+  testing::checkpoint(testing::Point::SubmitLocked);
+#endif
+  if (!impl_->admitted) throw std::logic_error("Mapped workload submission requires Running state");
+  impl_->require_transfers_confirmed();
+  if (required_epoch) {
+    if (!required_epoch->valid()) throw std::invalid_argument("Invalid epoch handle");
+    if (required_epoch->owner_ != impl_->identity)
+      throw std::invalid_argument("Epoch belongs to another runtime");
+    const auto* epoch = impl_->epochs.find(required_epoch->generation_);
+    if (!epoch) throw std::logic_error("Stale or expired epoch handle");
+    if (epoch != impl_->epochs.current() || epoch->state != EpochState::Active)
+      throw std::logic_error("Epoch is not the active submission authority");
+  }
+  const auto dispatcher_state = impl_->dispatcher_state();
+  if (!required_epoch && (dispatcher_state == DispatcherState::Starting ||
+      dispatcher_state == DispatcherState::Draining || dispatcher_state == DispatcherState::Failed))
+    throw std::logic_error("Persistent dispatcher is not accepting submissions");
+  if (required_epoch && dispatcher_state != DispatcherState::Active)
+    throw std::logic_error("Epoch is not Active");
+  const bool persistent = dispatcher_state == DispatcherState::Active;
+  const auto epoch_generation = persistent ? impl_->epochs.current()->generation : 0;
+  if (persistent && epoch_generation != impl_->ring_epoch_generation)
+    throw std::logic_error("Active epoch does not own the persistent command ring");
+  if (impl_->queue.size() >= impl_->config.submission_capacity)
+    throw std::length_error("Workload submission queue is full");
+  if (persistent && system_load(impl_->host_ring->published) ==
+                        std::numeric_limits<std::uint32_t>::max())
+    throw std::overflow_error("Persistent command sequence exhausted; drain and reactivate dispatcher");
+  auto lookup = [&](BufferHandle handle) -> Impl::Slot& {
+    if (handle.owner_ != impl_->identity)
+      throw std::invalid_argument("Mapped workload buffer belongs to another runtime");
+    if (handle.slot_ >= impl_->slots.size()) throw std::out_of_range("Unknown mapped workload buffer slot");
+    auto& slot = impl_->slots[handle.slot_];
+    if (slot.status != Impl::Status::live || slot.generation != handle.generation_ ||
+        !slot.allocation.exists() || slot.allocation.free_enqueued())
+      throw std::logic_error("Mapped workload references a stale or unavailable buffer");
+    if (slot.size < required_bytes) throw std::out_of_range("Mapped workload exceeds buffer size");
+    if (slot.in_flight == std::numeric_limits<std::size_t>::max())
+      throw std::overflow_error("Buffer submission reference count overflow");
+    return slot;
+  };
+  auto& input = lookup(workload.input);
+  auto& output = lookup(workload.output);
+  const bool aliases = workload.input.slot_ == workload.output.slot_ &&
+                       workload.input.generation_ == workload.output.generation_;
+  if (aliases && workload.operation == mapping::Operation::ClampedAffine)
+    throw std::invalid_argument("Clamped affine output must not alias its input");
+  if (aliases && input.in_flight == std::numeric_limits<std::size_t>::max())
+    throw std::overflow_error("Buffer submission reference count overflow");
+  check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+
+  const auto record_index = impl_->submissions.acquire_reusable();
+  auto& record = impl_->submissions.at(record_index);
+  record.references_held = true;
+  record.status = SubmissionState::Submitted;
+  record.workload = {};
+  record.mapped_workload = workload;
+  record.mapped = true;
+  record.references = {workload.input, workload.output, BufferHandle{}};
+  record.reference_count = aliases ? 1 : 2;
+  record.error.clear();
+  record.persistent = persistent;
+  record.epoch_generation = epoch_generation;
+  record.persistent_ticket = 0;
+  ++input.in_flight;
+  if (!aliases) ++output.in_flight;
+  record.status = SubmissionState::Admitted;
+  impl_->queue.push_back(record_index);
+
+  detail::DeviceCommand command{};
+  command.operation = workload.operation == mapping::Operation::Saxpy
+      ? detail::DeviceOperation::Saxpy : detail::DeviceOperation::ClampedAffine;
+  command.logical_block_size = workload.geometry.logical_block_size;
+  command.element_count = workload.geometry.work_items;
+  if (workload.operation == mapping::Operation::Saxpy)
+    command.arguments.saxpy = {static_cast<const float*>(input.allocation.data()),
+                               static_cast<float*>(output.allocation.data()), workload.alpha};
+  else
+    command.arguments.clamped_affine = {static_cast<const float*>(input.allocation.data()),
+        static_cast<float*>(output.allocation.data()), workload.scale, workload.bias,
+        workload.lower, workload.upper};
+  record.status = SubmissionState::Executing;
+  if (persistent) {
+    const auto ticket = system_load(impl_->host_ring->published) + 1;
+    const auto slot_index = (ticket - 1) % impl_->host_ring->capacity;
+    impl_->host_ring->commands[slot_index] = command;
+    record.persistent_ticket = ticket;
+    system_store(impl_->host_ring->published, ticket);
+    ++impl_->commands_published;
+    ++impl_->epochs.current()->commands_admitted;
+  } else {
+    detail::launch_mapped_kernel(impl_->stream, command);
     const auto launch_error = cudaGetLastError();
     if (launch_error != cudaSuccess) {
       record.status = SubmissionState::Failed;
@@ -681,6 +827,9 @@ void Runtime::wait(SubmissionHandle handle) {
   auto& requested = impl_->submissions.validate(handle.slot_, handle.generation_,
                                                  handle.epoch_generation_);
 #ifdef CUDMGKRNL_TESTING
+  if (requested.persistent && requested.status == SubmissionState::Executing &&
+      testing::consume(testing::Fault::WaitTimeout))
+    throw std::runtime_error("Timed out waiting for persistent command completion; resources remain pinned");
   if (requested.persistent && requested.status == SubmissionState::Executing &&
       testing::consume(testing::Fault::WaitQuery)) {
     impl_->fail_epoch("Injected stream query failure during wait; completion unconfirmed");

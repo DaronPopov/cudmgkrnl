@@ -11,6 +11,7 @@ namespace cudmgkrnl {
 
 class Runtime;
 class BufferHandle;
+namespace mapping { struct MappedWorkloadDescriptor; }
 namespace detail {
 #ifdef CUDMGKRNL_TESTING
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
@@ -167,6 +168,9 @@ class Runtime {
 
   [[nodiscard]] SubmissionHandle submit(const WorkloadDescriptor& workload);
   [[nodiscard]] SubmissionHandle submit(EpochHandle epoch, const WorkloadDescriptor& workload);
+  [[nodiscard]] SubmissionHandle submit(const mapping::MappedWorkloadDescriptor& workload);
+  [[nodiscard]] SubmissionHandle submit(EpochHandle epoch,
+                                        const mapping::MappedWorkloadDescriptor& workload);
   [[nodiscard]] SubmissionState status(SubmissionHandle handle) const;
   void wait(SubmissionHandle handle);
 
@@ -203,6 +207,8 @@ class Runtime {
   Impl* impl_;
   [[nodiscard]] SubmissionHandle submit_impl(const WorkloadDescriptor& workload,
                                              const EpochHandle* required_epoch);
+  [[nodiscard]] SubmissionHandle submit_mapped_impl(
+      const mapping::MappedWorkloadDescriptor& workload, const EpochHandle* required_epoch);
 };
 
 }  // namespace cudmgkrnl

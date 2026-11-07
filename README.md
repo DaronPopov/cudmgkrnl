@@ -2,16 +2,15 @@
 
 `cudmgkrnl` is an experimental C++20/CUDA runtime built around Existence Before Use (EBU). It
 provides runtime-owned CUDA memory-pool allocations, generation-safe buffer handles, bounded
-`AddFloat` workload admission, and an optional cooperative persistent dispatcher. The reference
-execution path launches one CUDA kernel per workload; persistent execution must be activated
-explicitly.
+AddFloat and mapped-workload admission, and an optional cooperative persistent dispatcher. The
+reference execution path launches one CUDA kernel per workload; persistent execution must be
+activated explicitly.
 
-The implementation favors explicit ownership and bounded behavior over generality. It currently
-supports one CUDA device, one runtime-owned stream, one memory pool, and one workload operation.
-Persistent mode uses a single CUDA block and a mapped pinned command ring. Buffers must be prepared
-before activation; allocation, transfer, release, and ordinary synchronization are unavailable
-until the dispatcher drains. See [the architecture guide](docs/architecture.md) for ownership,
-synchronization, cleanup, and future work.
+The implementation favors explicit ownership and bounded behavior over generality. It supports one
+CUDA device, one runtime-owned stream, and one memory pool. Persistent mode uses a single CUDA block
+and a mapped pinned command ring. Buffers must be prepared before activation; allocation, transfer,
+release, and ordinary synchronization are unavailable until the dispatcher drains. See [the
+architecture guide](docs/architecture.md) for ownership, synchronization, cleanup, and future work.
 
 The public headers remain under `include/cudmgkrnl` and use the `cudmgkrnl` C++ namespace. The
 repository and CMake project are named `cudmgkrnl`.
@@ -63,21 +62,20 @@ build/release/cudmgkrnl_e2e --suite performance --warmup 5 --samples 40 \
 - Runtime lifecycle with one owned CUDA stream and no device reset.
 - Runtime-owned buffers backed by one CUDA memory pool, with a logical allocation budget.
 - Opaque buffer and submission identities validated by runtime ownership and generations.
-- Bounded `AddFloat` admission with buffer pinning and completion tracking.
-- Opt-in persistent `AddFloat` dispatch through a bounded host/device command ring, with cooperative
-  drain.
+- Bounded `AddFloat`, SAXPY, and clamped affine admission with buffer pinning and completion tracking.
+- Opt-in persistent dispatch through a bounded host/device command ring, with cooperative drain.
 - Sequential generation-safe execution epochs over that dispatcher; allocations remain runtime-owned
   and can survive epoch retirement.
 - Native C++20 public-API E2E, seeded stress, soak, and performance harness built with CMake.
 
-Multiple active epochs, multiple pools or streams, custom suballocation, other workload types, and
-multi-GPU execution are not implemented.
+Multiple active epochs, multiple pools or streams, custom suballocation, arbitrary developer
+operations, and multi-GPU execution are not implemented.
 
-## Experimental mapping package
+## CUDA mapping package
 
-`include/cudmgkrnl/mapping/` starts a small C++20 execution-contract API with logical independent
-and block contexts. The isolated experiment executes SAXPY and a clamped affine transform through
-ordinary CUDA and a one-CTA path. This is not yet integrated with Runtime-owned buffers or its
-resident command ring, and raw pointers in the experiment do not carry Runtime safety guarantees.
-See the [language contract](docs/mapping/language-contract.md), [architecture](docs/mapping/architecture.md),
-[execution model](docs/mapping/execution-model.md), and [PASS 01 results](docs/mapping/pass01-results.md).
+`include/cudmgkrnl/mapping/` defines logical independent and block contexts plus typed mapped
+workload descriptors. `Runtime::submit()` accepts SAXPY and clamped affine descriptors using opaque
+buffer handles; within an active epoch the existing resident dispatcher executes them from its
+bounded command ring. Block synchronization remains unsupported for mapped dispatch. See the
+[language contract](docs/mapping/language-contract.md), [architecture](docs/mapping/architecture.md),
+[execution model](docs/mapping/execution-model.md), and [PASS 02 results](docs/mapping/pass02-results.md).

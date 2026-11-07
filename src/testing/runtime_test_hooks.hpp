@@ -10,7 +10,7 @@ namespace cudmgkrnl { class Runtime; }
 namespace cudmgkrnl::detail::testing {
 enum class Fault { HostAlloc, DeviceMap, LaunchBeforeExecution, StartupQuery, StartupTimeout,
                    WaitQuery, DrainQuery, DrainTimeout, RecoverySync, HoldExitOnLaunch,
-                   TransferSync };
+                   TransferSync, WaitTimeout };
 enum class Point { WaitLocked, SubmitLocked, DrainLocked, DrainStopPublished, BeginReserved };
 
 class Gate {

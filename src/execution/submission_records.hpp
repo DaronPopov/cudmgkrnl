@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cudmgkrnl/runtime.hpp"
+#include "cudmgkrnl/mapping/workload.hpp"
 
 #include <array>
 #include <cstddef>
@@ -20,6 +21,9 @@ struct SubmissionRecord {
   SubmissionState status = SubmissionState::Submitted;
   WorkloadDescriptor workload{};
   std::array<BufferHandle, 3> references{};
+  std::uint8_t reference_count = 0;
+  bool mapped = false;
+  mapping::MappedWorkloadDescriptor mapped_workload{};
   std::string error;
   std::uint32_t persistent_ticket = 0;
   bool persistent = false;

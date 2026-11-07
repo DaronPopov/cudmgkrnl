@@ -1,4 +1,5 @@
 #include "experimental_dispatch.hpp"
+#include "../cuda/mapped_operations.cuh"
 #include <cuda_runtime.h>
 #include <stdexcept>
 
@@ -8,15 +9,13 @@ namespace {
 struct Saxpy {
   const float* x; float* y; float alpha;
   __device__ void operator()(IndependentContext ctx) const {
-    const auto i = ctx.global_index(); y[i] = alpha * x[i] + y[i];
+    detail::SaxpyBody{}(ctx, x, y, alpha);
   }
 };
 struct Transform {
   const float* x; float* y; float scale, bias, lower, upper;
   __device__ void operator()(IndependentContext ctx) const {
-    const auto i = ctx.global_index();
-    const float value = x[i] * scale + bias;
-    y[i] = value < lower ? lower : (value > upper ? upper : value);
+    detail::ClampedAffineBody{}(ctx, x, y, scale, bias, lower, upper);
   }
 };
 
