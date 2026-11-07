@@ -72,3 +72,12 @@ build/release/cudmgkrnl_e2e --suite performance --warmup 5 --samples 40 \
 
 Multiple active epochs, multiple pools or streams, custom suballocation, other workload types, and
 multi-GPU execution are not implemented.
+
+## Experimental mapping package
+
+`include/cudmgkrnl/mapping/` starts a small C++20 execution-contract API with logical independent
+and block contexts. The isolated experiment executes SAXPY and a clamped affine transform through
+ordinary CUDA and a one-CTA path. This is not yet integrated with Runtime-owned buffers or its
+resident command ring, and raw pointers in the experiment do not carry Runtime safety guarantees.
+See the [language contract](docs/mapping/language-contract.md), [architecture](docs/mapping/architecture.md),
+[execution model](docs/mapping/execution-model.md), and [PASS 01 results](docs/mapping/pass01-results.md).

@@ -42,6 +42,18 @@ set_target_properties(cudmgkrnl_runtime PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 
 if(BUILD_TESTING)
+  add_executable(cudmgkrnl_mapping_gpu_tests
+    tests/mapping/mapping_gpu_tests.cu src/mapping/experimental_dispatch.cu)
+  target_include_directories(cudmgkrnl_mapping_gpu_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/src/mapping)
+  target_link_libraries(cudmgkrnl_mapping_gpu_tests PRIVATE CUDA::cudart)
+  target_compile_features(cudmgkrnl_mapping_gpu_tests PRIVATE cxx_std_20)
+  set_target_properties(cudmgkrnl_mapping_gpu_tests PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}")
+  add_test(NAME cudmgkrnl_mapping_gpu_tests COMMAND cudmgkrnl_mapping_gpu_tests)
+  set_tests_properties(cudmgkrnl_mapping_gpu_tests PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT 60)
+
   add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
     src/execution/epoch_history.cpp src/cuda/kernels.cu
     src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp
