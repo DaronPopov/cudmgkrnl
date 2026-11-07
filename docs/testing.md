@@ -7,12 +7,18 @@ fault and device-handshake tests remain in `cudmgkrnl_runtime_gpu_tests`.
 
 ## Test layers
 
-| Layer | Target | Role |
-|---|---|---|
-| CUDA smoke | `cudmgkrnl_smoke` | Minimal CUDA compiler/device execution check |
-| Host contract tests | `cudmgkrnl_runtime_host_tests` | Constructor, invalid descriptor, and pre-admission lifecycle checks |
-| CUDA lifecycle/fault tests | `cudmgkrnl_runtime_gpu_tests` | Ring ordering, pinning, deterministic host interleavings, test-only fault recovery, and transfer-confirmation retention |
-| Public E2E/measurement | `cudmgkrnl_e2e` | Runtime, buffer, submission, epoch, stress, resource, and physical performance scenarios |
+| Layer | Target | Source location | Role |
+|---|---|---|---|
+| CUDA smoke | `cudmgkrnl_smoke` | `examples/smoke/` | Minimal CUDA compiler/device execution check |
+| Host contract tests | `cudmgkrnl_runtime_host_tests` | `tests/host/runtime_contract_tests.cpp` | Constructor, invalid descriptor, and pre-admission lifecycle checks |
+| CUDA lifecycle/fault tests | `cudmgkrnl_runtime_gpu_tests` | `tests/gpu/runtime_gpu_tests.cpp` | Ring ordering, pinning, deterministic host interleavings, test-only fault recovery, and transfer-confirmation retention |
+| Public E2E/measurement | `cudmgkrnl_e2e` | `tests/e2e/` | Runtime, buffer, submission, epoch, stress, resource, and physical performance scenarios |
+
+The GPU source remains a single translation unit in PASS 02; it still contains both lifecycle and
+fault scenarios. PASS 04 owns any test-case split. Private CUDA test probes and fault hooks are in
+`src/testing/` and are compiled only into the test runtime variant. `cudmgkrnl_e2e` continues to
+include only its own harness directory and public Runtime headers, and links only
+`cudmgkrnl_runtime`.
 
 At the PASS 08 baseline, the pre-existing Debug suite took about 0.70 seconds and Release about
 0.73 seconds on the local RTX 3070; both were 3/3. This is a single baseline observation, not a

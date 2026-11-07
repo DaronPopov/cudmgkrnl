@@ -1,4 +1,4 @@
-#include "cudmgkrnl/memory/device_allocation.hpp"
+#include "device_allocation.hpp"
 
 #include <cstdio>
 #include <stdexcept>

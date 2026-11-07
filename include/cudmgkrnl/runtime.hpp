@@ -12,9 +12,9 @@ namespace cudmgkrnl {
 class Runtime;
 class BufferHandle;
 namespace detail {
+#ifdef CUDMGKRNL_TESTING
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count);
-#ifdef CUDMGKRNL_TESTING
 namespace testing {
 void hold_kernel_exit(Runtime& runtime);
 void release_kernel_exit(Runtime& runtime);
@@ -58,7 +58,9 @@ class BufferHandle {
 
  private:
   friend class Runtime;
+#ifdef CUDMGKRNL_TESTING
   friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
+#endif
   constexpr BufferHandle(std::uint32_t slot, std::uint32_t generation,
                          std::uint64_t owner) noexcept
       : slot_(slot), generation_(generation), owner_(owner) {}
@@ -183,8 +185,8 @@ class Runtime {
   [[nodiscard]] int device_id() const noexcept;
 
  private:
-  friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
 #ifdef CUDMGKRNL_TESTING
+  friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
   friend void detail::testing::hold_kernel_exit(Runtime&);
   friend void detail::testing::release_kernel_exit(Runtime&);
   friend bool detail::testing::wait_for_kernel_exit_hold(Runtime&, std::chrono::milliseconds);

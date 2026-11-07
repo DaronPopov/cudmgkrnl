@@ -1,9 +1,9 @@
 #include "cudmgkrnl/runtime.hpp"
-#include "cudmgkrnl/memory/device_allocation.hpp"
-#include "runtime_probe.hpp"
-#include "persistent_dispatcher.hpp"
+#include "cuda/persistent_dispatcher.hpp"
+#include "memory/device_allocation.hpp"
 #ifdef CUDMGKRNL_TESTING
-#include "runtime_test_hooks.hpp"
+#include "testing/runtime_probe.hpp"
+#include "testing/runtime_test_hooks.hpp"
 #endif
 
 #include <cuda/atomic>
@@ -26,6 +26,9 @@
 namespace cudmgkrnl {
 namespace detail {
 void launch_add_kernel(cudaStream_t, const float*, const float*, float*, std::size_t);
+#ifdef CUDMGKRNL_TESTING
+void launch_probe_kernel(cudaStream_t, const float*, float*, std::size_t);
+#endif
 }
 #ifdef CUDMGKRNL_TESTING
 namespace testing = detail::testing;
@@ -1031,7 +1034,7 @@ bool Runtime::is_running() const noexcept { return impl_->admitted; }
 int Runtime::device_id() const noexcept { return impl_->config.device_id; }
 
 namespace detail {
-void launch_probe_kernel(cudaStream_t, const float*, float*, std::size_t);
+#ifdef CUDMGKRNL_TESTING
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count) {
   std::lock_guard lock(runtime.impl_->mutex);
@@ -1058,7 +1061,6 @@ void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHan
                       static_cast<float*>(out.allocation.data()), count);
   check_cuda("Runtime probe kernel launch", cudaGetLastError());
 }
-#ifdef CUDMGKRNL_TESTING
 namespace testing {
 void hold_kernel_exit(Runtime& runtime) {
   auto* ring = runtime.impl_->host_ring;

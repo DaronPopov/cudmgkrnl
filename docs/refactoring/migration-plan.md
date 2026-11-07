@@ -227,3 +227,162 @@ PASS 02 is **physical source organization only**:
 8. Update documentation paths only when necessary to avoid stale references.
 
 PASS 02 explicitly does **not** extract new runtime classes, add module interfaces, change public Runtime contracts, resolve implicit persistent authorization, refresh `epoch_status()`, change locks/waits, alter allocation/recovery semantics, modify kernel behavior, or reorganize test cases semantically. It is independently implementable and should land only after this blueprint is reviewed.
+
+## PASS 02 execution record — complete
+
+Executed on branch `main`, based on PASS 01 commit `6ea3b2c20d20e2cdb79169f876c3f4066b5f54fd`. The worktree was clean before implementation. PASS 02 changed paths, CMake source membership, private probe declaration visibility, and documentation references; `Runtime` methods and behavior were not edited. No PASS 03 decomposition was started.
+
+### Final physical layout
+
+```text
+include/cudmgkrnl/
+├── runtime.hpp
+└── smoke.hpp                         # declaration-only compatibility header
+src/
+├── cuda/
+│   ├── kernels.cu                    # ordinary AddFloat launcher
+│   ├── persistent_dispatcher.hpp
+│   └── persistent_dispatcher.cu
+├── memory/
+│   ├── device_allocation.hpp
+│   └── device_allocation.cpp
+├── runtime/
+│   └── runtime.cpp
+└── testing/
+    ├── runtime_probe.cu              # test-only probe kernel
+    ├── runtime_probe.hpp
+    ├── runtime_test_hooks.cpp
+    └── runtime_test_hooks.hpp
+examples/smoke/
+├── main.cpp
+├── smoke.cu
+└── smoke.hpp
+tests/
+├── CMakeLists.txt
+├── e2e/                              # unchanged, public API only
+├── gpu/runtime_gpu_tests.cpp         # moved intact; fault cases remain in this unit
+└── host/runtime_contract_tests.cpp  # moved intact
+```
+
+### Completed path changes
+
+| Old path | Current path | Result |
+|---|---|---|
+| `src/runtime.cpp` | `src/runtime/runtime.cpp` | Moved; no lifecycle/helper extraction |
+| `include/cudmgkrnl/memory/device_allocation.hpp` | `src/memory/device_allocation.hpp` | Moved to private source tree; no compatibility shim because the type is explicitly runtime-only and exposes CUDA implementation types |
+| `src/persistent_dispatcher.hpp` | `src/cuda/persistent_dispatcher.hpp` | Moved byte-for-byte; SHA-256 before and after `28c85cb7deab4282c06ad1218be469fd64af3cc7846e9a6a001d2f95c653032f` |
+| `src/persistent_dispatcher.cu` | `src/cuda/persistent_dispatcher.cu` | Moved byte-for-byte |
+| AddFloat portion of `src/runtime_probe.cu` | `src/cuda/kernels.cu` | Relocated without changing its 128-thread launch calculation or kernel arithmetic; remains in both runtime variants |
+| Probe portion of `src/runtime_probe.cu` | `src/testing/runtime_probe.cu` | Test-only CUDA probe launch, built only in the fault-injected target |
+| `src/runtime_probe.hpp` | `src/testing/runtime_probe.hpp` | Moved; guarded by `CUDMGKRNL_TESTING` |
+| `src/runtime_test_hooks.hpp` | `src/testing/runtime_test_hooks.hpp` | Moved; still test-only |
+| `src/runtime_test_hooks.cpp` | `src/testing/runtime_test_hooks.cpp` | Moved; still test-only |
+| `src/main.cpp` | `examples/smoke/main.cpp` | Moved unchanged |
+| `src/cuda/smoke.cu` | `examples/smoke/smoke.cu` | Moved unchanged |
+| `include/cudmgkrnl/smoke.hpp` | `examples/smoke/smoke.hpp` | Demo declaration moved; original public path restored as a declaration-only compatibility header |
+| `tests/runtime_host_tests.cpp` | `tests/host/runtime_contract_tests.cpp` | Moved intact |
+| `tests/runtime_gpu_tests.cpp` | `tests/gpu/runtime_gpu_tests.cpp` | Moved intact; not split in this pass |
+
+The non-Runtime probe declaration/friend and the test friends in `runtime.hpp` are now visible only when `CUDMGKRNL_TESTING` is defined. The probe CUDA kernel/header are under `src/testing/`; the small friend wrapper that resolves buffers through private `Runtime::Impl` remains conditionally compiled in `src/runtime/runtime.cpp`, because moving it independently would require exposing/splitting `Runtime::Impl` (PASS 03 scope). No public `Runtime` method, handle, enum, or data contract changed. The production archive no longer contains `launch_runtime_buffer_probe`, `launch_probe_kernel`, or `detail::testing` symbols. `launch_add_kernel` remains present in the production archive. E2E sources, registration names, and target linkage were unchanged.
+
+### CMake and compatibility decisions
+
+- Kept all target names: `cudmgkrnl_cuda_smoke`, `cudmgkrnl_smoke`, `cudmgkrnl_runtime`, `cudmgkrnl_runtime_test`, `cudmgkrnl_runtime_host_tests`, `cudmgkrnl_runtime_gpu_tests`, and `cudmgkrnl_e2e`.
+- Kept the C++20/CUDA C++20 settings, architecture 86, CUDA Runtime linkage, PIC properties, test definitions, CTest names, skip return code 77, resource lock, serialization and timeout properties.
+- Added private `src/` includes for the runtime targets and `src/testing/` for the GPU test executable. E2E still receives only its harness include directory and links only the production runtime.
+- Production target sources are now `src/runtime/runtime.cpp`, `src/cuda/kernels.cu`, `src/cuda/persistent_dispatcher.cu`, and `src/memory/device_allocation.cpp`. The test variant adds `src/testing/runtime_probe.cu` and `src/testing/runtime_test_hooks.cpp`.
+- `DeviceAllocation` has no compatibility wrapper: it is marked runtime-only, has no documented consumer contract, and the repository has no use outside the runtime. The smoke declaration retains its old include path for source compatibility.
+- The single GPU test source remains under `tests/gpu/`; separating its fault/recovery cases into `tests/faults/` is deferred to PASS 04 so this pass does not split test logic.
+
+### Verification record
+
+Environment: NVIDIA GeForce RTX 3070, SM 8.6; GNU 15.2.0; NVCC 13.4.92; CUDA Toolkit 13.4. All build directories were fresh under `/tmp`; no tracked build products or reports were written.
+
+Before the moves, the following baseline commands were run for both `debug` and `release` (with the matching build directory):
+
+```sh
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-before-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-before-debug
+PATH=/usr/bin:$PATH /usr/bin/ctest --test-dir /tmp/cudmgkrnl-pass02-before-debug --output-on-failure
+```
+
+The Release run used `/tmp/cudmgkrnl-pass02-before-release` and `-DCMAKE_BUILD_TYPE=Release`. Both configurations built successfully and CTest passed 4/4, 0 failed, 0 skipped. On the Debug binary, `--list` succeeded; E2E smoke passed 2/2 scenarios, correctness 5/5, and integration 10/10. A fresh `BUILD_TESTING=OFF` Release build in `/tmp/cudmgkrnl-pass02-before-prod` succeeded. The existing E2E target compiled and linked against the production library, establishing the starting public API consumer path.
+
+After the moves, corresponding fresh builds were run in `/tmp/cudmgkrnl-pass02-after-debug`, `/tmp/cudmgkrnl-pass02-after-release`, and `/tmp/cudmgkrnl-pass02-after-prod`. Debug and Release each built successfully; CTest passed 4/4 in both, 0 failed, 0 skipped. On the after-Debug binary, E2E `--list` succeeded with the same scenario output; smoke passed 2/2, correctness 5/5, and integration 10/10. The fresh `BUILD_TESTING=OFF` Release build succeeded.
+
+Additional checks:
+
+- A separate C++20 consumer including only `<cudmgkrnl/runtime.hpp>` compiled and linked against the after-production static library: pass.
+- `ctest -N` registrations matched before and after after removing the build-directory banner line; all four CTest names and order are unchanged.
+- `src/cuda/persistent_dispatcher.hpp` hash matched its pre-move Git blob exactly.
+- `nm -C` on the production archive found `launch_add_kernel` and no probe or test-hook symbols. The test archive contains the probe, `launch_probe_kernel`, and fault-hook symbols.
+- `git diff --check` and a trailing-whitespace scan pass.
+- No tests were skipped. No Release E2E correctness/integration profile, performance suite, stress/soak profile, or hardware-fault reproduction was requested or run.
+
+The build/test commands used for the after state were:
+
+```sh
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-after-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-after-debug
+PATH=/usr/bin:$PATH /usr/bin/ctest --test-dir /tmp/cudmgkrnl-pass02-after-debug --output-on-failure
+/tmp/cudmgkrnl-pass02-after-debug/cudmgkrnl_e2e --list
+/tmp/cudmgkrnl-pass02-after-debug/cudmgkrnl_e2e --suite smoke
+/tmp/cudmgkrnl-pass02-after-debug/cudmgkrnl_e2e --suite correctness
+/tmp/cudmgkrnl-pass02-after-debug/cudmgkrnl_e2e --suite integration
+
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-after-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-after-release
+PATH=/usr/bin:$PATH /usr/bin/ctest --test-dir /tmp/cudmgkrnl-pass02-after-release --output-on-failure
+
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-after-prod -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-after-prod
+```
+
+The before-state commands were:
+
+```sh
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-before-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-before-debug
+PATH=/usr/bin:$PATH /usr/bin/ctest --test-dir /tmp/cudmgkrnl-pass02-before-debug --output-on-failure
+/tmp/cudmgkrnl-pass02-before-debug/cudmgkrnl_e2e --list
+/tmp/cudmgkrnl-pass02-before-debug/cudmgkrnl_e2e --suite smoke
+/tmp/cudmgkrnl-pass02-before-debug/cudmgkrnl_e2e --suite correctness
+/tmp/cudmgkrnl-pass02-before-debug/cudmgkrnl_e2e --suite integration
+
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-before-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-before-release
+PATH=/usr/bin:$PATH /usr/bin/ctest --test-dir /tmp/cudmgkrnl-pass02-before-release --output-on-failure
+
+PATH=/usr/bin:$PATH CUDACXX=/usr/local/cuda-13.4/bin/nvcc /usr/bin/cmake -S . -B /tmp/cudmgkrnl-pass02-before-prod -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCUDMGKRNL_CUDA_ARCHITECTURES=86
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-before-prod
+```
+
+The production archive inspection command was
+`/usr/bin/nm -C /tmp/cudmgkrnl-pass02-after-prod/libcudmgkrnl_runtime.a`; before-state inspection
+used the analogous `before-prod` archive. The before archive contained the probe wrapper (and the
+AddFloat launcher), while the after archive contains only the AddFloat launcher from the probe/
+kernel TU. The test archive was inspected with
+`/usr/bin/nm -C /tmp/cudmgkrnl-pass02-after-debug/libcudmgkrnl_runtime_test.a`.
+
+The standalone consumer was created outside the checkout with a source that includes
+`<cudmgkrnl/runtime.hpp>`, constructs `Runtime`, and calls `is_running()`. Its imported target points
+at the after-production archive and declares `cxx_std_20`; it passed:
+
+```sh
+PATH=/usr/bin:$PATH /usr/bin/cmake -S /tmp/cudmgkrnl-pass02-public-consumer -B /tmp/cudmgkrnl-pass02-public-consumer-build -G Ninja
+PATH=/usr/bin:$PATH /usr/bin/cmake --build /tmp/cudmgkrnl-pass02-public-consumer-build
+```
+
+The first attempt to compare CTest output included different `Test project ...` directory banners;
+after dropping that first line, `diff -u` reported identical test names/order. The first unqualified
+`ctest -N` attempt resolved to the broken Python wrapper; the actual comparison used
+`PATH=/usr/bin:$PATH /usr/bin/ctest --test-dir <build-dir> -N`. `git diff HEAD --check` and
+`rg -n '[[:blank:]]+$'` over changed tracked and new source/document paths completed with no output.
+
+Corrected validation-command setup issues (not product failures): an unqualified `ctest` resolved to a broken Python wrapper (`ModuleNotFoundError: cmake`), so checks used `/usr/bin/ctest` with `/usr/bin` first on `PATH`. A first CTest-list diff included different temporary build-directory banners; comparing the test listing after that banner showed identical registrations. A first temporary consumer configure pointed CMake at `/tmp` instead of its project directory, then the corrected project configured and compiled/linked successfully. A first consumer compile omitted the C++20 compile feature, then passed after declaring `cxx_std_20` as required by the public header.
+
+### PASS 02 completion and remaining boundaries
+
+PASS 02 is complete: repository paths now distinguish public Runtime API, runtime coordination, memory ownership, CUDA mechanisms, test-only code, standalone smoke example, and host/GPU tests. Target behavior, public Runtime methods, active-epoch submission behavior, ring protocol, synchronization, memory ownership, recovery, and test/scenario registration remain intact.
+
+PASS 03 should begin by reviewing `Runtime::Impl` state/mutex ownership and selecting one invariant family for any extraction. It may decompose methods/data behind narrow private operations, but must keep admission, epoch transition authority, stream/pool lifetime, submission-to-buffer pin coordination, and uncertainty recovery owned by the Runtime coordinator. Investigate the allocation-readiness synchronization failure noted in PASS 01 separately before extracting allocation slot state. Do not add an allocation registry or epoch controller by default.

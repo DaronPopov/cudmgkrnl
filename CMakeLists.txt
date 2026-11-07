@@ -18,43 +18,48 @@ if(NOT CUDMGKRNL_CUDA_ARCHITECTURES)
   message(FATAL_ERROR "Set CUDMGKRNL_CUDA_ARCHITECTURES to an explicit CUDA architecture")
 endif()
 
-add_library(cudmgkrnl_cuda_smoke STATIC src/cuda/smoke.cu)
+add_library(cudmgkrnl_cuda_smoke STATIC examples/smoke/smoke.cu)
 target_include_directories(cudmgkrnl_cuda_smoke PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/examples/smoke)
 set_target_properties(cudmgkrnl_cuda_smoke PROPERTIES
   CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
   POSITION_INDEPENDENT_CODE ON)
 
-add_executable(cudmgkrnl_smoke src/main.cpp)
+add_executable(cudmgkrnl_smoke examples/smoke/main.cpp)
 target_link_libraries(cudmgkrnl_smoke PRIVATE cudmgkrnl_cuda_smoke CUDA::cudart)
 target_compile_features(cudmgkrnl_smoke PRIVATE cxx_std_20)
 
-add_library(cudmgkrnl_runtime STATIC src/runtime.cpp src/runtime_probe.cu
-  src/persistent_dispatcher.cu src/memory/device_allocation.cpp)
+add_library(cudmgkrnl_runtime STATIC src/runtime/runtime.cpp src/cuda/kernels.cu
+  src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp)
 target_include_directories(cudmgkrnl_runtime PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(cudmgkrnl_runtime PUBLIC CUDA::cudart)
 set_target_properties(cudmgkrnl_runtime PROPERTIES
   CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
   POSITION_INDEPENDENT_CODE ON)
 
 if(BUILD_TESTING)
-  add_library(cudmgkrnl_runtime_test STATIC src/runtime.cpp src/runtime_probe.cu
-    src/persistent_dispatcher.cu src/memory/device_allocation.cpp src/runtime_test_hooks.cpp)
+  add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/cuda/kernels.cu
+    src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp
+    src/testing/runtime_probe.cu src/testing/runtime_test_hooks.cpp)
   target_include_directories(cudmgkrnl_runtime_test PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(cudmgkrnl_runtime_test PUBLIC CUDA::cudart)
   target_compile_definitions(cudmgkrnl_runtime_test PRIVATE CUDMGKRNL_TESTING=1)
   set_target_properties(cudmgkrnl_runtime_test PROPERTIES
     CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
     POSITION_INDEPENDENT_CODE ON)
 
-  add_executable(cudmgkrnl_runtime_host_tests tests/runtime_host_tests.cpp)
+  add_executable(cudmgkrnl_runtime_host_tests tests/host/runtime_contract_tests.cpp)
   target_link_libraries(cudmgkrnl_runtime_host_tests PRIVATE cudmgkrnl_runtime)
   target_compile_features(cudmgkrnl_runtime_host_tests PRIVATE cxx_std_20)
 
-  add_executable(cudmgkrnl_runtime_gpu_tests tests/runtime_gpu_tests.cpp)
-  target_include_directories(cudmgkrnl_runtime_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_executable(cudmgkrnl_runtime_gpu_tests tests/gpu/runtime_gpu_tests.cpp)
+  target_include_directories(cudmgkrnl_runtime_gpu_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
   target_compile_definitions(cudmgkrnl_runtime_gpu_tests PRIVATE CUDMGKRNL_TESTING=1)
   target_link_libraries(cudmgkrnl_runtime_gpu_tests PRIVATE cudmgkrnl_runtime_test)
   target_compile_features(cudmgkrnl_runtime_gpu_tests PRIVATE cxx_std_20)

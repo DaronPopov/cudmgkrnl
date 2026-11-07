@@ -4,6 +4,19 @@
 Implemented behavior is distinguished from future intent below. The public C++ API retains the
 `cudmgkrnl` include directory and namespace for compatibility with the implementation.
 
+## Physical source organization
+
+Since PASS 02, the public Runtime contract is in `include/cudmgkrnl/runtime.hpp`; the single
+runtime coordinator implementation is `src/runtime/runtime.cpp`; the pool allocation owner is in
+`src/memory/`; and runtime CUDA kernels plus the persistent dispatcher protocol/implementation are
+in `src/cuda/`. Test-only probe kernels/headers and fault hooks live in `src/testing/` and are
+compiled only into `cudmgkrnl_runtime_test`; the friend wrapper that reaches private `Runtime::Impl`
+is guarded in `src/runtime/runtime.cpp`. The standalone CUDA smoke program lives in `examples/smoke/`; its
+legacy `include/cudmgkrnl/smoke.hpp` remains a declaration-only compatibility header. Host and GPU
+test translation units are under `tests/host/` and `tests/gpu/`; public E2E remains under
+`tests/e2e/` and links to the production runtime. PASS 02 changed paths and target source membership
+only; it did not split `Runtime::Impl` or alter runtime ownership, synchronization, or dispatch.
+
 ## Existence Before Use (EBU)
 
 The fundamental rule is **use only where admitted**. For resource `r` and operation `op`:
