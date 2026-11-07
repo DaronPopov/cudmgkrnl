@@ -140,15 +140,45 @@ The ellipsis under `src/` is not a proposal for placeholders. PASS 03 should int
 ### PASS 03 — Internal runtime decomposition
 
 - **Objective:** Reduce `runtime.cpp` responsibility concentration while retaining one authoritative Runtime coordinator and one mutex/fencing domain.
-- **Exact files affected:** `src/runtime/runtime.cpp`, `src/runtime/runtime_impl.hpp` if required, `src/memory/device_allocation.*`, optionally one or more small `src/execution/` private files only when justified, `CMakeLists.txt`, focused GPU/host tests only if they assert existing behavior, `docs/architecture.md`/new `docs/contracts.md` for clarified facts.
-- **New paths:** likely `runtime_impl.hpp`; a `submission_records` or `allocation_slots` helper file only with concrete cohesive operations; no separate epoch-controller file absent independent contract.
-- **Old paths removed:** only extracted definitions from `runtime.cpp` after replacement calls compile; `Runtime::Impl` remains coordinator.
-- **Expected implementation changes:** move related methods/data representation behind private helpers. Keep device, stream, pool, admission, epoch state, lock ownership, cross-domain transition decisions in Runtime. No callbacks/virtuals/DI.
+- **Exact files affected (actual):** `src/runtime/runtime.cpp`, new `src/execution/submission_records.{hpp,cpp}` and `src/execution/epoch_history.{hpp,cpp}`, `CMakeLists.txt`, `docs/architecture.md`, and this execution record.
+- **New paths (actual):** the two private bookkeeping modules under `src/execution/`. No `runtime_impl.hpp`, allocation module, or epoch controller.
+- **Old paths removed (actual):** nested submission record and epoch record/history definitions and lookup/reservation code from `runtime.cpp`; no source paths removed.
+- **Expected implementation changes (actual):** `SubmissionRecords` owns bounded record storage, reusable slot selection, and stale identity checks. `EpochHistory` owns monotonic identity allocation, bounded history storage, and lookup. Runtime retains device, stream, pool, admission, epoch state transitions, lock ownership, buffer pins, completion observation, cross-domain decisions, and recovery. No callbacks/virtuals/DI.
 - **Public API impact:** none. Resolve or defer unscoped submit authority and epoch snapshot freshness as explicit separate contract decision; do not silently change.
 - **Behavior preservation:** generation checks, error categories where documented, queue capacity, current submit overload behavior, pinned references, async uncertainty retention, epoch transitions, cleanup order unchanged.
-- **Required coverage:** host and GPU contract suite; targeted fault recovery/interleavings; E2E smoke/correctness/integration; production no-test-hooks build; sanitizer/static checks only if supported and appropriate. Record GPU execution evidence separately.
+- **Required coverage (actual):** Fresh Debug and Release configure/build/CTest; public E2E smoke/correctness/integration; fresh `BUILD_TESTING=OFF`; standalone public-header consumer compile/link; production symbol inspection; CTest and E2E registration comparison; same-GPU bounded Release performance run before/after. CTest and E2E GPU runs used the RTX 3070.
 - **Rollback:** extract one invariant family at a time; retain original path/revert each small commit if focused tests or review identify changed transition behavior.
-- **Completion:** no module independently owns lifecycle transitions; dependency graph is acyclic; each mutable state has one writer authority; focused tests and full baseline preserve results.
+- **Completion (actual):** achieved for this bounded extraction. Runtime remains the sole lifecycle coordinator; helper dependencies are acyclic and contain no CUDA operations; Debug/Release CTest and E2E passed with zero skips; production archive contains no test probe/hook symbols. See [`pass03-decomposition.md`](pass03-decomposition.md) for complete state/method mapping, commands, measurements, and remaining questions.
+
+### PASS 03 execution record — complete
+
+Implemented at starting commit `6ab99b1e56284841dc0f3f4d7a9fd8ed30145e63` on `main`, initially
+clean. PASS 03 remains uncommitted in the working tree. The runtime implementation decreased from
+1,122 lines / 53,971 bytes to 1,064 lines / 51,437 bytes. Four private source/header files were
+added for `SubmissionRecords` and `EpochHistory`; together they make the explicit bounded helper
+APIs visible, while the runtime coordinator retained lifecycle authority. Both modules are compiled
+into the existing production and testing runtime libraries. No target, test name, public API,
+kernel, persistent-ring field, synchronization operation, or test source changed.
+
+Fresh Debug and Release CTest each passed 4/4, failed 0, skipped 0, on an RTX 3070 (SM 8.6) with
+CUDA 13.4.92 and GNU 15.2.0. E2E smoke passed 2/2, correctness 5/5, integration 10/10. A fresh
+Release `BUILD_TESTING=OFF` build and a separate C++20 public-header consumer link passed. The
+production archive retains `launch_add_kernel` and has no probe or testing symbols. `--list` output
+and all four CTest registrations matched the PASS 02 build.
+
+The pre/post Release performance profile used the same GPU, PASS08 harness, seed 12345, five
+warmups, and 40 samples. It passed in both cases. Selected medians show no clear regression, but the
+single comparison is noisy and is not evidence of a performance gain; raw observations and limits
+are recorded in `pass03-decomposition.md`. The only command setup failure was a temporary consumer
+link using bare `-lcudart`; the corrected consumer used CMake `CUDA::cudart` and passed.
+
+Deviation from candidate plan: only epoch history and submission record bookkeeping were extracted.
+Allocation slots/reclamation remain in Runtime because pin release, `DeviceAllocation` free
+completion, and generation advancement require coordinator authorization. The allocation-readiness
+synchronization failure remains unresolved and unchanged. No new tests were needed because existing
+GPU/E2E cases already cover generation exhaustion, 64-entry history eviction, reuse, pinning,
+completion counts, fault recovery, and shutdown with outstanding work. No critical correctness
+issue was found that blocks the structural result. PASS 04 remains test organization only.
 
 ### PASS 04 — Test organization
 

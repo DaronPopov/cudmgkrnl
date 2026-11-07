@@ -1,5 +1,7 @@
 #include "cudmgkrnl/runtime.hpp"
 #include "cuda/persistent_dispatcher.hpp"
+#include "execution/epoch_history.hpp"
+#include "execution/submission_records.hpp"
 #include "memory/device_allocation.hpp"
 #ifdef CUDMGKRNL_TESTING
 #include "testing/runtime_probe.hpp"
@@ -10,7 +12,6 @@
 #include <cuda_runtime_api.h>
 
 #include <atomic>
-#include <array>
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -101,26 +102,7 @@ struct Runtime::Impl {
     std::size_t in_flight = 0;
     memory::DeviceAllocation allocation;
   };
-  struct SubmissionRecord {
-    bool initialized = false;
-    bool references_held = false;
-    std::uint32_t generation = 1;
-    SubmissionState status = SubmissionState::Submitted;
-    WorkloadDescriptor workload{};
-    std::array<BufferHandle, 3> references{};
-    std::string error;
-    std::uint32_t persistent_ticket = 0;
-    bool persistent = false;
-    std::uint64_t epoch_generation = 0;
-  };
-  struct EpochRecord {
-    std::uint64_t generation = 0;
-    EpochState state = EpochState::Starting;
-    std::uint64_t commands_admitted = 0;
-    std::uint64_t commands_completed = 0;
-    std::string failure;
-  };
-  void release_references(SubmissionRecord& record) {
+  void release_references(detail::SubmissionRecord& record) {
     if (!record.references_held) return;
     for (const auto handle : record.references) {
       auto& slot = slots[handle.slot_];
@@ -131,7 +113,7 @@ struct Runtime::Impl {
   std::string settle_submissions() {
     std::string first_failure;
     for (const auto index : queue) {
-      auto& record = submissions[index];
+      auto& record = submissions.at(index);
       if (record.status == SubmissionState::Executing) record.status = SubmissionState::Completed;
       if (record.status == SubmissionState::Failed && first_failure.empty()) first_failure = record.error;
       release_references(record);
@@ -141,7 +123,7 @@ struct Runtime::Impl {
   }
   void fail_executing(const char* error) {
     for (const auto index : queue) {
-      auto& record = submissions[index];
+      auto& record = submissions.at(index);
       if (record.status == SubmissionState::Executing) {
         record.status = SubmissionState::Failed;
         record.error = error;
@@ -167,11 +149,9 @@ struct Runtime::Impl {
   bool transfer_unconfirmed = false;
   std::size_t logical_bytes = 0;
   std::size_t allocation_count = 0;
-  std::vector<SubmissionRecord> submissions;
+  detail::SubmissionRecords submissions;
   std::vector<std::size_t> queue;
-  std::vector<EpochRecord> epochs;
-  std::uint64_t next_epoch_generation = 1;
-  bool epoch_ids_exhausted = false;
+  detail::EpochHistory epochs{kEpochHistoryCapacity};
   mutable std::mutex mutex;
   std::vector<Slot> slots;
   detail::PersistentCommandRing* host_ring = nullptr;
@@ -181,29 +161,15 @@ struct Runtime::Impl {
   std::uint64_t commands_completed = 0;
   std::uint64_t kernel_launch_count = 0;
 
-  EpochRecord* current_epoch() { return epochs.empty() ? nullptr : &epochs.back(); }
-  const EpochRecord* current_epoch() const { return epochs.empty() ? nullptr : &epochs.back(); }
-  EpochRecord* find_epoch(std::uint64_t generation) {
-    const auto found = std::find_if(epochs.begin(), epochs.end(), [&](const auto& epoch) {
-      return epoch.generation == generation;
-    });
-    return found == epochs.end() ? nullptr : &*found;
-  }
-  const EpochRecord* find_epoch(std::uint64_t generation) const {
-    const auto found = std::find_if(epochs.begin(), epochs.end(), [&](const auto& epoch) {
-      return epoch.generation == generation;
-    });
-    return found == epochs.end() ? nullptr : &*found;
-  }
   void set_epoch_state(EpochState state) {
-    if (auto* epoch = current_epoch()) epoch->state = state;
+    if (auto* epoch = epochs.current()) epoch->state = state;
   }
   void fail_epoch(std::string failure) {
     set_epoch_state(EpochState::Failed);
-    if (auto* epoch = current_epoch()) epoch->failure = std::move(failure);
+    if (auto* epoch = epochs.current()) epoch->failure = std::move(failure);
   }
   DispatcherState dispatcher_state() const {
-    const auto* epoch = current_epoch();
+    const auto* epoch = epochs.current();
     if (!epoch) return DispatcherState::Inactive;
     switch (epoch->state) {
       case EpochState::Starting: return DispatcherState::Starting;
@@ -219,18 +185,18 @@ struct Runtime::Impl {
     if (!host_ring) return;
     const auto completed = system_load(host_ring->completed);
     for (const auto index : queue) {
-      auto& record = submissions[index];
+      auto& record = submissions.at(index);
       if (record.persistent && record.status == SubmissionState::Executing &&
           record.persistent_ticket <= completed) {
         record.status = SubmissionState::Completed;
         release_references(record);
         ++commands_completed;
-        if (auto* epoch = find_epoch(record.epoch_generation)) ++epoch->commands_completed;
+        if (auto* epoch = epochs.find(record.epoch_generation)) ++epoch->commands_completed;
       }
     }
     queue.erase(std::remove_if(queue.begin(), queue.end(), [&](std::size_t index) {
-      return submissions[index].persistent &&
-             submissions[index].status == SubmissionState::Completed;
+      return submissions.at(index).persistent &&
+             submissions.at(index).status == SubmissionState::Completed;
     }), queue.end());
   }
 
@@ -251,7 +217,7 @@ struct Runtime::Impl {
       if (dispatcher_state() == DispatcherState::Failed) set_epoch_state(EpochState::Retired);
       return;
     }
-    if (!current_epoch() || current_epoch()->generation != ring_epoch_generation)
+    if (!epochs.current() || epochs.current()->generation != ring_epoch_generation)
       throw std::logic_error("Persistent ring is not owned by the current epoch");
     if (dispatcher_state() == DispatcherState::Failed) {
       // Failed can originate in wait(), before any drain request was published.
@@ -288,7 +254,7 @@ struct Runtime::Impl {
         throw std::logic_error("Persistent dispatcher state has no command ring");
       return;
     }
-    if (!current_epoch() || current_epoch()->generation != ring_epoch_generation)
+    if (!epochs.current() || epochs.current()->generation != ring_epoch_generation)
       throw std::logic_error("Persistent ring is not owned by the current epoch");
     if (dispatcher_state() == DispatcherState::Active) set_epoch_state(EpochState::Draining);
 #ifdef CUDMGKRNL_TESTING
@@ -423,8 +389,8 @@ void Runtime::start() {
     throw std::invalid_argument("Submission capacity must be nonzero");
   if (impl_->config.submission_capacity > kMaxSubmissionCapacity)
     throw std::invalid_argument("Submission capacity exceeds the fixed runtime limit");
-  if (impl_->submissions.empty()) {
-    impl_->submissions.resize(impl_->config.submission_capacity);
+  if (impl_->submissions.size() == 0) {
+    impl_->submissions.initialize(impl_->config.submission_capacity);
     impl_->queue.reserve(impl_->config.submission_capacity);
   }
   validate_arena_config(impl_->config.arena);
@@ -597,9 +563,9 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
     if (!required_epoch->valid()) throw std::invalid_argument("Invalid epoch handle");
     if (required_epoch->owner_ != impl_->identity)
       throw std::invalid_argument("Epoch belongs to another runtime");
-    const auto* epoch = impl_->find_epoch(required_epoch->generation_);
+    const auto* epoch = impl_->epochs.find(required_epoch->generation_);
     if (!epoch) throw std::logic_error("Stale or expired epoch handle");
-    if (epoch != impl_->current_epoch() || epoch->state != EpochState::Active)
+    if (epoch != impl_->epochs.current() || epoch->state != EpochState::Active)
       throw std::logic_error("Epoch is not the active submission authority");
   }
   const auto dispatcher_state = impl_->dispatcher_state();
@@ -609,7 +575,7 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
   if (required_epoch && dispatcher_state != DispatcherState::Active)
     throw std::logic_error("Epoch is not Active");
   const bool persistent = dispatcher_state == DispatcherState::Active;
-  const auto epoch_generation = persistent ? impl_->current_epoch()->generation : 0;
+  const auto epoch_generation = persistent ? impl_->epochs.current()->generation : 0;
   if (persistent && epoch_generation != impl_->ring_epoch_generation)
     throw std::logic_error("Active epoch does not own the persistent command ring");
   if (impl_->queue.size() >= impl_->config.submission_capacity)
@@ -648,21 +614,8 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
     throw std::overflow_error("Buffer submission reference count overflow");
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
 
-  std::size_t record_index = impl_->submissions.size();
-  for (std::size_t i = 0; i < impl_->submissions.size(); ++i) {
-    const auto& record = impl_->submissions[i];
-    const bool reusable = !record.initialized ||
-        ((record.status == SubmissionState::Completed || record.status == SubmissionState::Failed ||
-          record.status == SubmissionState::Cancelled) && !record.references_held);
-    if (reusable && (!record.initialized || record.generation != std::numeric_limits<std::uint32_t>::max())) {
-      record_index = i;
-      break;
-    }
-  }
-  if (record_index == impl_->submissions.size()) throw std::length_error("No submission record is reusable");
-  auto& record = impl_->submissions[record_index];
-  if (record.initialized) ++record.generation;
-  record.initialized = true;
+  const auto record_index = impl_->submissions.acquire_reusable();
+  auto& record = impl_->submissions.at(record_index);
   record.references_held = true;
   record.status = SubmissionState::Submitted;
   record.workload = workload;
@@ -691,7 +644,7 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
     record.persistent_ticket = ticket;
     system_store(impl_->host_ring->published, ticket);
     ++impl_->commands_published;
-    ++impl_->current_epoch()->commands_admitted;
+    ++impl_->epochs.current()->commands_admitted;
   } else {
     detail::launch_add_kernel(impl_->stream, static_cast<const float*>(a.allocation.data()),
                               static_cast<const float*>(b.allocation.data()),
@@ -712,10 +665,8 @@ SubmissionState Runtime::status(SubmissionHandle handle) const {
   if (!handle.valid()) throw std::invalid_argument("Invalid submission handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
   if (handle.slot_ >= impl_->submissions.size()) throw std::out_of_range("Unknown submission slot");
-  const auto& record = impl_->submissions[handle.slot_];
-  if (!record.initialized || record.generation != handle.generation_ ||
-      record.epoch_generation != handle.epoch_generation_)
-    throw std::logic_error("Stale submission handle");
+  const auto& record = impl_->submissions.validate(handle.slot_, handle.generation_,
+                                                   handle.epoch_generation_);
   return record.status;
 }
 
@@ -727,10 +678,8 @@ void Runtime::wait(SubmissionHandle handle) {
   if (!handle.valid()) throw std::invalid_argument("Invalid submission handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
   if (handle.slot_ >= impl_->submissions.size()) throw std::out_of_range("Unknown submission slot");
-  auto& requested = impl_->submissions[handle.slot_];
-  if (!requested.initialized || requested.generation != handle.generation_ ||
-      requested.epoch_generation != handle.epoch_generation_)
-    throw std::logic_error("Stale submission handle");
+  auto& requested = impl_->submissions.validate(handle.slot_, handle.generation_,
+                                                 handle.epoch_generation_);
 #ifdef CUDMGKRNL_TESTING
   if (requested.persistent && requested.status == SubmissionState::Executing &&
       testing::consume(testing::Fault::WaitQuery)) {
@@ -782,18 +731,12 @@ EpochHandle Runtime::begin_epoch() {
   if (!impl_->admitted || !impl_->stream)
     throw std::logic_error("Epoch creation requires Running state");
   impl_->require_transfers_confirmed();
-  if (impl_->host_ring || (impl_->current_epoch() &&
-                           impl_->current_epoch()->state != EpochState::Retired))
+  if (impl_->host_ring || (impl_->epochs.current() &&
+                           impl_->epochs.current()->state != EpochState::Retired))
     throw std::logic_error("Previous epoch is active or requires explicit recovery and retirement");
   if (!impl_->queue.empty())
     throw std::logic_error("Epoch creation requires all submissions to be settled");
-  if (impl_->epoch_ids_exhausted)
-    throw std::overflow_error("Epoch identity space exhausted");
-  const auto generation = impl_->next_epoch_generation;
-  if (generation == std::numeric_limits<std::uint64_t>::max()) impl_->epoch_ids_exhausted = true;
-  else ++impl_->next_epoch_generation;
-  if (impl_->epochs.size() == kEpochHistoryCapacity) impl_->epochs.erase(impl_->epochs.begin());
-  impl_->epochs.push_back({generation, EpochState::Starting, 0, 0, {}});
+  const auto generation = impl_->epochs.reserve_starting().generation;
 #ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::BeginReserved);
 #endif
@@ -889,7 +832,7 @@ void Runtime::activate_persistent_dispatcher() { (void)begin_epoch(); }
 
 EpochHandle Runtime::current_epoch() const {
   std::lock_guard lock(impl_->mutex);
-  const auto* epoch = impl_->current_epoch();
+  const auto* epoch = impl_->epochs.current();
   return epoch ? EpochHandle(epoch->generation, impl_->identity) : EpochHandle{};
 }
 
@@ -897,7 +840,7 @@ EpochStatus Runtime::epoch_status(EpochHandle handle) const {
   std::lock_guard lock(impl_->mutex);
   if (!handle.valid()) throw std::invalid_argument("Invalid epoch handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
-  const auto* epoch = impl_->find_epoch(handle.generation_);
+  const auto* epoch = impl_->epochs.find(handle.generation_);
   if (!epoch) throw std::logic_error("Stale or expired epoch handle");
   EpochStatus result{};
   result.handle = handle;
@@ -906,7 +849,7 @@ EpochStatus Runtime::epoch_status(EpochHandle handle) const {
   result.commands_completed = epoch->commands_completed;
   result.failure = epoch->failure;
   for (const auto index : impl_->queue) {
-    const auto& record = impl_->submissions[index];
+    const auto& record = impl_->submissions.at(index);
     if (record.epoch_generation == handle.generation_ && record.references_held)
       ++result.commands_outstanding;
   }
@@ -917,10 +860,10 @@ void Runtime::drain_epoch(EpochHandle handle) {
   auto lock = lock_runtime_mutex(impl_->mutex);
   if (!handle.valid()) throw std::invalid_argument("Invalid epoch handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
-  auto* epoch = impl_->find_epoch(handle.generation_);
+  auto* epoch = impl_->epochs.find(handle.generation_);
   if (!epoch) throw std::logic_error("Stale or expired epoch handle");
   if (epoch->state == EpochState::Retired) return;
-  if (epoch != impl_->current_epoch())
+  if (epoch != impl_->epochs.current())
     throw std::logic_error("Only the current epoch can be recovered or drained");
   if (!impl_->stream) throw std::logic_error("Persistent dispatcher has no runtime stream");
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
@@ -932,7 +875,7 @@ void Runtime::drain_epoch(EpochHandle handle) {
 
 void Runtime::drain_persistent_dispatcher() {
   auto lock = lock_runtime_mutex(impl_->mutex);
-  const auto* epoch = impl_->current_epoch();
+  const auto* epoch = impl_->epochs.current();
   if (!epoch || epoch->state == EpochState::Retired) return;
   if (!impl_->stream) throw std::logic_error("Persistent dispatcher has no runtime stream");
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
@@ -947,14 +890,14 @@ DispatcherStats Runtime::dispatcher_stats() const {
   const_cast<Impl*>(impl_)->observe_persistent();
   DispatcherStats result{};
   result.state = impl_->dispatcher_state();
-  if (const auto* epoch = impl_->current_epoch()) result.epoch_generation = epoch->generation;
+  if (const auto* epoch = impl_->epochs.current()) result.epoch_generation = epoch->generation;
   result.commands_published = impl_->commands_published;
   result.commands_completed = impl_->commands_completed;
   result.kernel_launch_count = impl_->kernel_launch_count;
   result.outstanding_commands = static_cast<std::size_t>(std::count_if(
       impl_->queue.begin(), impl_->queue.end(), [&](std::size_t index) {
-        return impl_->submissions[index].persistent &&
-               impl_->submissions[index].status == SubmissionState::Executing;
+        return impl_->submissions.at(index).persistent &&
+               impl_->submissions.at(index).status == SubmissionState::Executing;
       }));
   return result;
 }
@@ -1000,7 +943,7 @@ void Runtime::shutdown() {
   }
   impl_->transfer_unconfirmed = false;
   for (const auto index : impl_->queue) {
-    auto& record = impl_->submissions[index];
+    auto& record = impl_->submissions.at(index);
     if (record.status == SubmissionState::Admitted) record.status = SubmissionState::Cancelled;
     if (record.status == SubmissionState::Executing) record.status = SubmissionState::Completed;
     impl_->release_references(record);
@@ -1107,14 +1050,13 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
 void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation) {
   std::lock_guard lock(runtime.impl_->mutex);
   if (generation == 0) throw std::invalid_argument("Epoch generation zero is reserved");
-  if (runtime.impl_->host_ring || (runtime.impl_->current_epoch() &&
-      runtime.impl_->current_epoch()->state != EpochState::Retired))
+  if (runtime.impl_->host_ring || (runtime.impl_->epochs.current() &&
+      runtime.impl_->epochs.current()->state != EpochState::Retired))
     throw std::logic_error("Epoch generation can only be adjusted without a live epoch");
-  if (runtime.impl_->current_epoch() &&
-      generation <= runtime.impl_->current_epoch()->generation)
+  if (runtime.impl_->epochs.current() &&
+      generation <= runtime.impl_->epochs.current()->generation)
     throw std::logic_error("Epoch generation override must not reuse an identity");
-  runtime.impl_->next_epoch_generation = generation;
-  runtime.impl_->epoch_ids_exhausted = false;
+  runtime.impl_->epochs.set_next_generation(generation);
 }
 }  // namespace testing
 #endif

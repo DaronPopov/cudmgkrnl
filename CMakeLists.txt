@@ -30,7 +30,8 @@ add_executable(cudmgkrnl_smoke examples/smoke/main.cpp)
 target_link_libraries(cudmgkrnl_smoke PRIVATE cudmgkrnl_cuda_smoke CUDA::cudart)
 target_compile_features(cudmgkrnl_smoke PRIVATE cxx_std_20)
 
-add_library(cudmgkrnl_runtime STATIC src/runtime/runtime.cpp src/cuda/kernels.cu
+add_library(cudmgkrnl_runtime STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
+  src/execution/epoch_history.cpp src/cuda/kernels.cu
   src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp)
 target_include_directories(cudmgkrnl_runtime PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -41,7 +42,8 @@ set_target_properties(cudmgkrnl_runtime PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 
 if(BUILD_TESTING)
-  add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/cuda/kernels.cu
+  add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
+    src/execution/epoch_history.cpp src/cuda/kernels.cu
     src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp
     src/testing/runtime_probe.cu src/testing/runtime_test_hooks.cpp)
   target_include_directories(cudmgkrnl_runtime_test PUBLIC
