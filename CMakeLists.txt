@@ -79,9 +79,17 @@ if(BUILD_TESTING)
   target_link_libraries(cudmgkrnl_runtime_host_tests PRIVATE cudmgkrnl_runtime)
   target_compile_features(cudmgkrnl_runtime_host_tests PRIVATE cxx_std_20)
 
-  add_executable(cudmgkrnl_runtime_gpu_tests tests/gpu/runtime_gpu_tests.cpp)
+  add_executable(cudmgkrnl_runtime_gpu_tests
+    tests/gpu/runtime_gpu_tests.cpp
+    tests/gpu/allocation_tests.cpp
+    tests/gpu/submission_tests.cpp
+    tests/gpu/epoch_tests.cpp
+    tests/gpu/dispatcher_tests.cpp
+    tests/faults/recovery_tests.cpp
+    tests/faults/interleaving_tests.cpp)
   target_include_directories(cudmgkrnl_runtime_gpu_tests PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/testing
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu)
   target_compile_definitions(cudmgkrnl_runtime_gpu_tests PRIVATE CUDMGKRNL_TESTING=1)
   target_link_libraries(cudmgkrnl_runtime_gpu_tests PRIVATE cudmgkrnl_runtime_test)
   target_compile_features(cudmgkrnl_runtime_gpu_tests PRIVATE cxx_std_20)
@@ -99,7 +107,14 @@ if(BUILD_TESTING)
 
   add_executable(cudmgkrnl_e2e
     tests/e2e/main.cpp
-    tests/e2e/scenarios.cpp
+    tests/e2e/support/scenario_support.cpp
+    tests/e2e/scenarios/registry.cpp
+    tests/e2e/scenarios/runtime_scenarios.cpp
+    tests/e2e/scenarios/memory_scenarios.cpp
+    tests/e2e/scenarios/submission_scenarios.cpp
+    tests/e2e/scenarios/epoch_scenarios.cpp
+    tests/e2e/scenarios/stress_scenarios.cpp
+    tests/e2e/scenarios/performance_scenarios.cpp
     tests/e2e/report.cpp)
   target_include_directories(cudmgkrnl_e2e PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e)
   target_link_libraries(cudmgkrnl_e2e PRIVATE cudmgkrnl_runtime CUDA::cudart)

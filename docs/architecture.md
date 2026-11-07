@@ -20,6 +20,12 @@ translation units are under `tests/host/` and `tests/gpu/`; public E2E remains u
 and links to the production runtime. PASS 03 extracted only bounded bookkeeping; it did not split
 the lifecycle coordinator or alter runtime ownership, synchronization, or dispatch.
 
+Test process deadlines are supervisory containment bounds, not CUDA completion evidence. Runtime
+drain and shutdown retain GPU-visible resources until stream retirement is confirmed; after a test
+process timeout, this repository does not claim graceful CUDA cleanup. The test inventory and
+current deadline tiers are documented in [testing](testing.md) and
+[the PASS 05 process investigation](testing/pass05-process-investigation.md).
+
 ## Existence Before Use (EBU)
 
 The fundamental rule is **use only where admitted**. For resource `r` and operation `op`:

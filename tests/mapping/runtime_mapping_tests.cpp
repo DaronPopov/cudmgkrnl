@@ -361,8 +361,18 @@ void test_multi_cta_resident_mapping() {
     }
     if (workers == 2) {
       using namespace detail::testing;
+      struct WorkerHoldCleanup {
+        Runtime& runtime;
+        bool armed = false;
+        ~WorkerHoldCleanup() {
+          if (armed) {
+            try { release_resident_worker(runtime); } catch (...) {}
+          }
+        }
+      } worker_hold_cleanup{runtime};
       const auto completed_before = runtime.epoch_status(epoch).commands_completed;
       hold_resident_worker(runtime, 1);
+      worker_hold_cleanup.armed = true;
       mapping::MappedWorkloadDescriptor delayed{};
       delayed.operation = mapping::Operation::Saxpy;
       delayed.input = xh; delayed.output = yh; delayed.geometry = {maximum, 128};
@@ -384,6 +394,7 @@ void test_multi_cta_resident_mapping() {
       require(runtime.epoch_status(epoch).state == EpochState::Failed,
               "multi-CTA drain timeout did not fence the failed epoch");
       release_resident_worker(runtime);
+      worker_hold_cleanup.armed = false;
       runtime.drain_epoch(epoch);
       require(runtime.status(pending) == SubmissionState::Completed,
               "confirmed multi-CTA recovery did not settle its delayed command");

@@ -1,5 +1,7 @@
 #include "runtime_test_hooks.hpp"
 
+#include <stdexcept>
+
 namespace cudmgkrnl::detail::testing {
 namespace {
 std::mutex mutex;
@@ -43,7 +45,11 @@ void checkpoint(Point point) {
   std::unique_lock lock(gate->mutex_);
   gate->reached_ = true;
   gate->cv_.notify_all();
-  gate->cv_.wait_for(lock, std::chrono::seconds(10), [&] { return gate->released_; });
+  if (!gate->cv_.wait_for(lock, gate->timeout_, [&] { return gate->released_; })) {
+    lock.unlock();
+    set_gate(point, nullptr);
+    throw std::runtime_error("Timed out waiting for test checkpoint release");
+  }
   lock.unlock();
   set_gate(point, nullptr);
 }

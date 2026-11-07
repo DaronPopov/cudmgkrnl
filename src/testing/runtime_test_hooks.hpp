@@ -16,6 +16,8 @@ enum class Point { WaitLocked, SubmitLocked, DrainLocked, DrainStopPublished, Be
 
 class Gate {
  public:
+  explicit Gate(std::chrono::milliseconds timeout = std::chrono::seconds(10))
+      : timeout_(timeout) {}
   bool wait_until_reached(std::chrono::milliseconds timeout);
   void release();
  private:
@@ -24,6 +26,7 @@ class Gate {
   std::condition_variable cv_;
   bool reached_ = false;
   bool released_ = false;
+  const std::chrono::milliseconds timeout_;
 };
 
 void arm(Fault fault);

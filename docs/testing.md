@@ -11,11 +11,17 @@ fault and device-handshake tests remain in `cudmgkrnl_runtime_gpu_tests`.
 |---|---|---|---|
 | CUDA smoke | `cudmgkrnl_smoke` | `examples/smoke/` | Minimal CUDA compiler/device execution check |
 | Host contract tests | `cudmgkrnl_runtime_host_tests` | `tests/host/runtime_contract_tests.cpp` | Constructor, invalid descriptor, and pre-admission lifecycle checks |
-| CUDA lifecycle/fault tests | `cudmgkrnl_runtime_gpu_tests` | `tests/gpu/runtime_gpu_tests.cpp` | Ring ordering, pinning, deterministic host interleavings, test-only fault recovery, and transfer-confirmation retention |
+| Host test-support tests | `cudmgkrnl_test_support_host_tests` | `tests/host/test_support_tests.cpp` | Test gate acknowledgment and bounded timeout; no CUDA device initialization |
+| CUDA lifecycle tests | `cudmgkrnl_runtime_gpu_tests` | `tests/gpu/*.cpp` | Allocation, submission, epoch, and dispatcher invariants; stable runner in `runtime_gpu_tests.cpp` |
+| Runtime mapping correctness | `cudmgkrnl_runtime_mapping_gpu_tests` | `tests/mapping/runtime_mapping_tests.cpp` | Typed mapped submissions through ordinary and resident Runtime paths, parity, admission, pinning, recovery, and 1/2/4/8 CTA cooperative execution |
+| PASS 01 mapping compatibility | `cudmgkrnl_mapping_gpu_tests` | `tests/mapping/mapping_gpu_tests.cu` | Isolated raw-pointer ordinary and one-CTA experiment; not Runtime admission |
+| Mapping performance | `cudmgkrnl_mapping_benchmark` | `tests/mapping/mapping_benchmark.cpp` | Matched ordinary/resident 128-element admission and completion observations |
+| PASS 03 synchronization/scaling benchmark | `cudmgkrnl_pass03_benchmark` | `tests/mapping/pass03_benchmark.cpp` | Host wait policies, device idle backoff, and ordinary/resident worker counts and sizes |
+| Injected fault/interleaving tests | `cudmgkrnl_runtime_gpu_tests` | `tests/faults/*.cpp` | Recovery and deterministic host interleavings, linked to the test-only runtime |
 | Public E2E/measurement | `cudmgkrnl_e2e` | `tests/e2e/` | Runtime, buffer, submission, epoch, stress, resource, and physical performance scenarios |
 
-The GPU source remains a single translation unit in PASS 02; it still contains both lifecycle and
-fault scenarios. PASS 04 owns any test-case split. Private CUDA test probes and fault hooks are in
+GPU lifecycle cases and fault/interleaving cases are separate translation units, while the existing
+GPU executable remains the stable runner. Private CUDA test probes and fault hooks are in
 `src/testing/` and are compiled only into the test runtime variant. `cudmgkrnl_e2e` continues to
 include only its own harness directory and public Runtime headers, and links only
 `cudmgkrnl_runtime`.
@@ -25,6 +31,13 @@ At the PASS 08 baseline, the pre-existing Debug suite took about 0.70 seconds an
 stable runtime budget. E2E smoke uses small public-path workloads and is registered in CTest. The
 correctness and integration profiles include a 1,048,576-element AddFloat case (about 12 MiB across
 three device buffers).
+
+MAPPER PASS 05 adds finite CTest process deadlines to registered GPU cases (60 seconds for CUDA
+smoke/raw mapping, 90 seconds for Runtime mapping, and 180 seconds for Runtime lifecycle/fault
+tests). These are outer containment bounds; they do not prove CUDA work was gracefully retired if a
+test process is terminated. Runtime phase waits retain their own monotonic deadlines. See the
+[PASS 05 inventory](testing/pass05-test-inventory.md), [process investigation](testing/pass05-process-investigation.md),
+[race audit](testing/pass05-race-audit.md), and [results](testing/pass05-results.md).
 
 ## Build and invocation
 
@@ -38,6 +51,7 @@ build/debug/cudmgkrnl_e2e --list
 build/debug/cudmgkrnl_e2e --suite smoke
 build/debug/cudmgkrnl_e2e --suite correctness
 build/debug/cudmgkrnl_e2e --suite integration
+build/debug/cudmgkrnl_mapping_benchmark
 build/debug/cudmgkrnl_e2e --suite stress --seed 20261106 --iterations 2000
 build/debug/cudmgkrnl_e2e --suite soak --seed 20261106 --iterations 10000
 build/release/cudmgkrnl_e2e --suite performance --warmup 5 --samples 40 \
@@ -97,7 +111,11 @@ failure is not reproduced.
 
 ## Scenario registration and extension
 
-`tests/e2e/scenarios.cpp` returns an explicit vector of `Scenario` records. Each entry has a stable
+`tests/e2e/scenarios/registry.cpp` returns an explicit vector of `Scenario` records. Implementations
+are grouped under `tests/e2e/scenarios/` by runtime, memory, submission, epoch, stress, and
+performance responsibility. Shared CPU oracle and public-runtime fixture helpers are in
+`tests/e2e/support/scenario_support.*`; `main.cpp`, `harness.hpp`, and `report.cpp` remain the
+runner/report boundary. Each entry has a stable
 name, category, description, and callable accepting shared CLI configuration. Add a focused function
 and one registry entry to extend the suite. Scenario functions own their `Runtime` instances and
 host vectors with ordinary C++ scope/RAII. The runner catches exceptions, records them, and
@@ -137,8 +155,10 @@ are generated from the seed, then constrained by an independent public-contract 
 ordinary operations are selected only while no epoch is active; epoch submissions require the
 current Active identity; completion is required before reusing observed terminal submission
 records; drain closes admission and settles accepted work. Expected-invalid operations check the
-documented exception category. Reproduce with the same `--seed` and `--iterations`; no replay file
-or serialization dependency is needed.
+documented exception category. The seed fixes the PRNG inputs, but the full operation trace is not
+currently repeatable: public completion observations can vary with GPU timing and change pending
+handle filtering. A repeated run still uses the same fixed prefix and model rules, but must not be
+presented as an identical trace replay.
 
 The model intentionally keeps at most one unobserved command at a time so public completion and
 record-reuse semantics remain independently checkable. The dedicated capacity scenario verifies
@@ -209,3 +229,15 @@ Short JSON shape example:
 ```
 
 The numbers above illustrate schema only; use a generated report for measurements.
+
+## Test source organization
+
+- `tests/host/runtime_contract_tests.cpp` uses only the public runtime contract and production library.
+- `tests/gpu/runtime_gpu_tests.cpp` remains the stable executable/CLI entry point. Invariant cases live in `allocation_tests.cpp`, `submission_tests.cpp`, `epoch_tests.cpp`, and `dispatcher_tests.cpp`; the shared test-only fixture/check helpers are in `tests/gpu/support/gpu_test_support.hpp`.
+- `tests/mapping/runtime_mapping_tests.cpp` has its dedicated `cudmgkrnl_runtime_mapping_gpu_tests` executable and links the test Runtime variant for fault injection. The standalone PASS 01 mapping test has no Runtime integration; both mapping benchmark executables link only the production Runtime.
+- `tests/faults/recovery_tests.cpp` and `tests/faults/interleaving_tests.cpp` use the private `src/testing/` hooks through the test runtime only. They are part of `cudmgkrnl_runtime_gpu_tests`, which links `cudmgkrnl_runtime_test`.
+- Public E2E scenario registration remains explicit and ordered in `tests/e2e/scenarios/registry.cpp`. Domain implementations are separate translation units. E2E links only `cudmgkrnl_runtime`, and does not receive internal include directories or `CUDMGKRNL_TESTING`.
+
+The seeded model body and PRNG are unchanged. A same-seed repeated run can still vary in selected operations when asynchronous completion is observed at a different point and changes the model's pending-handle filtering. This pre-existing reproducibility gap was observed during PASS04 and is documented in `docs/refactoring/pass04-test-inventory.md`; it was not changed as part of file organization.
+
+The performance scenario retains its original upload measurement closure, including the out-of-bounds download check inside the timed closure. Treat that boundary as the existing report contract until a separately scoped measurement change can update baseline comparisons.
