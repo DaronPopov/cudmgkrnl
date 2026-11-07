@@ -40,4 +40,7 @@ wait/query/drain fails or times out, Runtime retains the command mapping and all
 real stream completion or safe recovery confirms exit. The worker count is bounded to 1..1024 and
 validated against the selected device's cooperative-launch support and occupancy limit. See
 [architecture](architecture.md), the [synchronization audit](pass03-synchronization-audit.md), and
-[PASS 03 results](pass03-results.md) for protocol details and evidence.
+[PASS 03 results](pass03-results.md) for protocol details and evidence. PASS 04's
+[scheduling analysis](pass04-scheduling-analysis.md) and
+[performance report](pass04-performance.md) record the source audit and contested-GPU limit;
+they do not change the worker or wait-policy defaults.

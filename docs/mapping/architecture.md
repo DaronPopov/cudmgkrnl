@@ -59,6 +59,11 @@ atomics and grid synchronization provide ordering. See the [PASS 03 synchronizat
 and [performance report](pass03-performance.md) for evidence and the decision to leave host polling
 unchanged.
 
+PASS 04 audited the per-command and idle-loop grid rendezvous without changing the protocol. Its
+[scheduling analysis](pass04-scheduling-analysis.md) identifies barrier fusion as an unmeasured
+candidate; the [performance report](pass04-performance.md) explains why the contested GPU prevented
+requalification or a performance claim.
+
 See [execution model](execution-model.md) for logical work mapping, [PASS 02 results](pass02-results.md)
 for Runtime integration history, and [PASS 03 results](pass03-results.md) plus the
 [synchronization audit](pass03-synchronization-audit.md) for cooperative worker guarantees and
