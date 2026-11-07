@@ -23,6 +23,9 @@ bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeo
 void hold_kernel_command(Runtime& runtime);
 void release_kernel_command(Runtime& runtime);
 bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
+void release_resident_worker(Runtime& runtime);
+bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds timeout);
 void clear_mutex_contention();
 void note_mutex_contention();
 bool wait_for_mutex_contention(std::chrono::milliseconds timeout);
@@ -40,6 +43,13 @@ struct RuntimeConfig {
   int device_id = 0;
   ArenaConfig arena{};
   std::size_t submission_capacity = 16;
+  // Experimental cooperative resident grid size. One CTA remains the default.
+  std::uint32_t persistent_worker_ctas = 1;
+  // Device idle backoff passed to __nanosleep; zero disables deliberate sleep.
+  std::uint32_t persistent_idle_sleep_cycles = 1000;
+  // Adaptive polling is opt-in; the default preserves the legacy 50us backoff.
+  enum class WaitPolicy : std::uint8_t { FixedSleep50us, Adaptive };
+  WaitPolicy persistent_wait_policy = WaitPolicy::FixedSleep50us;
 };
 
 struct ArenaStats {
@@ -144,6 +154,9 @@ struct DispatcherStats {
   std::uint64_t commands_completed = 0;
   std::uint64_t kernel_launch_count = 0;
   std::size_t outstanding_commands = 0;
+  std::uint64_t host_wait_poll_iterations = 0;
+  std::uint64_t host_wait_requested_sleep_ns = 0;
+  std::uint64_t host_wait_observed_sleep_ns = 0;
 };
 
 class Runtime {
@@ -197,6 +210,9 @@ class Runtime {
   friend void detail::testing::hold_kernel_command(Runtime&);
   friend void detail::testing::release_kernel_command(Runtime&);
   friend bool detail::testing::wait_for_kernel_command_hold(Runtime&, std::chrono::milliseconds);
+  friend void detail::testing::hold_resident_worker(Runtime&, std::uint32_t);
+  friend void detail::testing::release_resident_worker(Runtime&);
+  friend bool detail::testing::wait_for_resident_worker_hold(Runtime&, std::chrono::milliseconds);
   friend void detail::testing::clear_mutex_contention();
   friend void detail::testing::note_mutex_contention();
   friend bool detail::testing::wait_for_mutex_contention(std::chrono::milliseconds);

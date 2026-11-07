@@ -4,6 +4,7 @@
 #include <exception>
 
 namespace cudmgkrnl::tests { void test_runtime_mapped_operations(); }
+namespace cudmgkrnl::tests { void test_multi_cta_resident_mapping(); }
 
 int main() {
   int count = 0;
@@ -16,7 +17,8 @@ int main() {
   }
   try {
     cudmgkrnl::tests::test_runtime_mapped_operations();
-    std::puts("PASS: Runtime-integrated mapped operations, resident dispatch, and recovery");
+    cudmgkrnl::tests::test_multi_cta_resident_mapping();
+    std::puts("PASS: Runtime-integrated mapped operations, cooperative multi-CTA dispatch, and recovery");
     return 0;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "FAIL: %s\n", e.what());

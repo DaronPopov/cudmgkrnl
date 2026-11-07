@@ -181,13 +181,15 @@ The ordinary path remains the reference path: admitted AddFloat launches its spe
 mapped operations launch their shared device bodies on the runtime stream. PASS 05 adds an explicitly
 activated persistent path below.
 
-### Implemented in PASS 05 and extended in MAPPER PASS 02: persistent dispatcher
+### Implemented in PASS 05 and extended through MAPPER PASS 03: persistent dispatcher
 
 `activate_persistent_dispatcher()` is opt-in and requires all ordinary submissions to be settled.
-It launches one persistent kernel on the same runtime-owned stream. The kernel is one 128-thread
-CTA, so it does not require a grid-wide barrier or occupy the whole GPU. Thread 0 consumes commands
-in FIFO order; the CTA cooperatively performs bounded AddFloat, SAXPY, or clamped affine work, then
-publishes completion.
+It launches one persistent cooperative kernel on the same runtime-owned stream. The default is one
+CTA of 128 threads. `RuntimeConfig::persistent_worker_ctas` can select a bounded multi-CTA grid;
+the CUDA launcher checks cooperative-launch support and the compiled kernel's occupancy limit
+before launch. A grid leader consumes tickets in FIFO order, all CTAs cooperatively perform bounded
+AddFloat, SAXPY, or clamped affine work, and completion is published only after the full grid
+finishes the command.
 Commands submitted after activation are handled by the same launch. `kernel_launch_count` is
 cumulative for the Runtime lifetime and lets callers verify activation count. Published/completed
 counters are cumulative diagnostic counts; command sequence numbers restart at zero for each
@@ -195,7 +197,8 @@ activation and refuse to wrap. Outstanding count reflects persistent submissions
 the host has not yet observed.
 
 The transport is one fixed-size `cudaHostAllocMapped` pinned ring, capped by the already bounded
-`submission_capacity` (maximum 1024). The host is the sole producer and the CTA is the sole consumer;
+`submission_capacity` (maximum 1024). The host is the sole producer and one cooperative worker grid
+is the sole consumer;
 Runtime calls serialize through its mutex. A ring slot contains a 48-byte fixed tagged command with
 resolved device addresses, logical block size, scalar arguments, and element count. Public handles
 are validated and buffers pinned by the host before a command is
@@ -206,8 +209,9 @@ ring slots are reusable only after the device completion sequence proves the pri
 Publication uses aligned 32-bit `cuda::atomic_ref` system-scope release stores and acquire loads for
 the mapped ring's producer sequence, completion sequence, stop flag, and startup state. The host
 writes the full command before release-publishing its sequence; the device acquire-load observes
-that payload before reading it. The device stores completion only after all CTA threads finish the
-selected operation; the host acquire-load observes completion before releasing buffer pins or
+that payload before reading it. Cooperative grid barriers make the dispatch decision visible to
+every CTA and ensure all workers finish before the grid leader stores completion; the host
+acquire-load observes completion before releasing buffer pins or
 reusing the ring slot. The ring uses monotonic 32-bit tickets within an activation and rejects
 sequence exhaustion instead of wrapping. No cross-agent read-modify-write atomics are used. The
 device must report mapped-host-memory support; otherwise activation is rejected. This relies on
@@ -237,10 +241,12 @@ Draining, or Failed. Prepare buffers and transfers before activation; drain befo
 operations. This avoids queueing a memory-pool operation behind a kernel that waits for host commands.
 Ordinary per-workload CUDA launches remain available when the persistent dispatcher is inactive.
 
-The persistent regime is a single-CTA fixed-operation command processor, not an unbounded kernel, a
-general GPU scheduler, or arbitrary CUDA kernel execution. Its fixed ring and single block trade
-throughput for a bounded verifiable dispatcher. Custom suballocation, multiple pools, and multi-CTA
-scheduling remain future work.
+The persistent regime is a bounded fixed-operation command processor, not an unbounded kernel, a
+general GPU scheduler, or arbitrary CUDA kernel execution. The cooperative CTA count is selected
+explicitly and defaults to one; oversized configurations are rejected rather than silently reduced.
+The internal grid barrier does not enable user grid synchronization, block-cooperative mapped
+operations, shared-memory virtualization, or arbitrary kernel bodies. Custom suballocation,
+multiple pools, and larger-scale scheduling remain future work.
 
 ### PASS 06 lifecycle clarification
 

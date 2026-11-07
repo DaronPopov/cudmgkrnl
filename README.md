@@ -7,8 +7,9 @@ reference execution path launches one CUDA kernel per workload; persistent execu
 activated explicitly.
 
 The implementation favors explicit ownership and bounded behavior over generality. It supports one
-CUDA device, one runtime-owned stream, and one memory pool. Persistent mode uses a single CUDA block
-and a mapped pinned command ring. Buffers must be prepared before activation; allocation, transfer,
+CUDA device, one runtime-owned stream, and one memory pool. Persistent mode defaults to one CTA and
+can be configured for a bounded cooperative grid of resident CTAs; it uses the Runtime's mapped
+pinned command ring. Buffers must be prepared before activation; allocation, transfer,
 release, and ordinary synchronization are unavailable until the dispatcher drains. See [the
 architecture guide](docs/architecture.md) for ownership, synchronization, cleanup, and future work.
 
@@ -76,6 +77,9 @@ operations, and multi-GPU execution are not implemented.
 `include/cudmgkrnl/mapping/` defines logical independent and block contexts plus typed mapped
 workload descriptors. `Runtime::submit()` accepts SAXPY and clamped affine descriptors using opaque
 buffer handles; within an active epoch the existing resident dispatcher executes them from its
-bounded command ring. Block synchronization remains unsupported for mapped dispatch. See the
+bounded command ring. `RuntimeConfig::persistent_worker_ctas` selects 1, 2, 4, or 8 verified
+cooperative CTAs on the RTX 3070, while the default remains one. Block synchronization remains
+unsupported for mapped dispatch. See the
 [language contract](docs/mapping/language-contract.md), [architecture](docs/mapping/architecture.md),
-[execution model](docs/mapping/execution-model.md), and [PASS 02 results](docs/mapping/pass02-results.md).
+[execution model](docs/mapping/execution-model.md), [synchronization audit](docs/mapping/pass03-synchronization-audit.md),
+[performance observations](docs/mapping/pass03-performance.md), and [PASS 03 results](docs/mapping/pass03-results.md).

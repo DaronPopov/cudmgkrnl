@@ -4,17 +4,20 @@
 resident implementations form `IndependentContext` from the logical index and logical block size;
 the reported logical block/thread coordinates do not claim to be physical CUDA CTA coordinates.
 The ordinary CUDA kernel assigns a physical thread to each in-range logical index. The resident
-dispatcher has one 128-thread CTA; physical thread `t` processes logical indexes
-`t, t + blockDim.x, ...`. This partitions `[0, work_items)` exactly once, including work counts
-larger than the CTA.
+dispatcher uses `B = RuntimeConfig::persistent_worker_ctas` cooperative CTAs and `T = 128` threads
+per CTA. Physical `(b,t)` processes logical indexes `b*T + t + k*(B*T)`. This partitions
+`[0, work_items)` exactly once, including workloads larger than the full worker group. The default
+remains `B=1`; only Independent operations can use this mapping.
 
 The Runtime ordinary path launches a conventional mapped CUDA kernel on its owned stream. Inside an
 active epoch, the Runtime writes a tagged operation command to its existing bounded mapped ring.
-The already-resident dispatcher acquire-observes the publication ticket, copies the command to CTA
-shared memory, distributes work, waits until CTA writes are complete, then release-publishes that
-ticket as completed. The host acquire-observes completion before settling records and releasing
-buffer pins. `wait()` polling and drain/stream synchronization remain the completion authorities.
-Multiple commands in an epoch use one dispatcher kernel launch.
+The already-resident dispatcher uses cooperative launch. Its grid leader acquire-observes the
+published ticket and selects the next command or collective exit. A cooperative grid rendezvous
+makes that decision visible to every CTA. Each CTA reads the same bounded ring slot and processes
+its strided logical indices. A grid rendezvous waits for every worker's output stores before the
+leader release-publishes completion; a second rendezvous prevents another CTA from beginning the
+next command before that publication. The host acquire-observes the ticket before settling
+submissions and releasing buffer pins. Multiple commands in an epoch use one dispatcher launch.
 
 Runtime first validates the operation, Independent scope, geometry, scalar schema, handle owner and
 generation, and required buffer extent. It resolves the pointers internally and pins unique
@@ -23,15 +26,18 @@ thread reads and writes only its own element; clamped affine rejects aliasing. U
 invalid commands are rejected before ticket publication. Queue and ring capacities are both
 bounded by `RuntimeConfig::submission_capacity`.
 
-The operation bodies use no block barrier. `BlockContext::sync_block()` remains a real CTA barrier
-when device code calls it, but Block-scope mapped submissions are rejected. C++ type declarations
-do not prove convergence, shared-memory bounds, race freedom, or safety of raw CUDA primitives.
-Atomic memory ordering and execution barriers remain distinct CUDA concepts. No grid barrier,
-shared-memory virtualization, warp coordination contract, dynamic parallelism, or arbitrary CUDA
-kernel adaptation is supported.
+The built-in operation bodies use no user block barrier. The dispatcher grid rendezvous is internal
+to scheduling and completion; it does not grant user kernels a grid barrier or turn a logical block
+into a physical CTA. `BlockContext::sync_block()` remains a real CTA barrier when device code calls
+it, but Block-scope mapped submissions are rejected. C++ type declarations do not prove
+convergence, shared-memory bounds, race freedom, or safety of raw CUDA primitives. Atomic memory
+ordering and execution barriers remain distinct CUDA concepts. No shared-memory virtualization,
+warp coordination contract, dynamic parallelism, or arbitrary CUDA kernel adaptation is supported.
 
-The existing resident CTA occupies the Runtime-owned stream while active. Buffer allocation,
+The cooperative resident grid occupies the Runtime-owned stream while active. Buffer allocation,
 transfer, release, and ordinary stream synchronization remain unavailable until it drains. If a
 wait/query/drain fails or times out, Runtime retains the command mapping and allocation pins until
-real stream completion or safe recovery confirms exit. See [architecture](architecture.md) for
-protocol details and [PASS 02 results](pass02-results.md) for what was exercised.
+real stream completion or safe recovery confirms exit. The worker count is bounded to 1..1024 and
+validated against the selected device's cooperative-launch support and occupancy limit. See
+[architecture](architecture.md), the [synchronization audit](pass03-synchronization-audit.md), and
+[PASS 03 results](pass03-results.md) for protocol details and evidence.

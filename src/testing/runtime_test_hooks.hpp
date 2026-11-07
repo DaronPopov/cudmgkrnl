@@ -3,6 +3,7 @@
 #ifdef CUDMGKRNL_TESTING
 #include <condition_variable>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 
 namespace cudmgkrnl { class Runtime; }
@@ -35,6 +36,9 @@ bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeo
 void hold_kernel_command(Runtime& runtime);
 void release_kernel_command(Runtime& runtime);
 bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
+void release_resident_worker(Runtime& runtime);
+bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds timeout);
 void clear_mutex_contention();
 void note_mutex_contention();
 bool wait_for_mutex_contention(std::chrono::milliseconds timeout);

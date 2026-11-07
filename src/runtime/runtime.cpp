@@ -165,6 +165,9 @@ struct Runtime::Impl {
   std::uint64_t commands_published = 0;
   std::uint64_t commands_completed = 0;
   std::uint64_t kernel_launch_count = 0;
+  std::uint64_t host_wait_poll_iterations = 0;
+  std::uint64_t host_wait_requested_sleep_ns = 0;
+  std::uint64_t host_wait_observed_sleep_ns = 0;
 
   void set_epoch_state(EpochState state) {
     if (auto* epoch = epochs.current()) epoch->state = state;
@@ -394,6 +397,14 @@ void Runtime::start() {
     throw std::invalid_argument("Submission capacity must be nonzero");
   if (impl_->config.submission_capacity > kMaxSubmissionCapacity)
     throw std::invalid_argument("Submission capacity exceeds the fixed runtime limit");
+  if (impl_->config.persistent_worker_ctas == 0 ||
+      impl_->config.persistent_worker_ctas > 1024)
+    throw std::invalid_argument("Persistent worker CTA count must be between 1 and 1024");
+  if (impl_->config.persistent_idle_sleep_cycles > (1U << 20))
+    throw std::invalid_argument("Persistent idle sleep exceeds the bounded device backoff");
+  if (impl_->config.persistent_wait_policy != RuntimeConfig::WaitPolicy::FixedSleep50us &&
+      impl_->config.persistent_wait_policy != RuntimeConfig::WaitPolicy::Adaptive)
+    throw std::invalid_argument("Unknown persistent host wait policy");
   if (impl_->submissions.size() == 0) {
     impl_->submissions.initialize(impl_->config.submission_capacity);
     impl_->queue.reserve(impl_->config.submission_capacity);
@@ -847,6 +858,8 @@ void Runtime::wait(SubmissionHandle handle) {
   if (requested.persistent) {
     check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    std::uint32_t adaptive_polls = 0;
+    std::uint32_t adaptive_sleep_us = 1;
     while (requested.status == SubmissionState::Executing) {
       impl_->observe_persistent();
       if (requested.status != SubmissionState::Executing) break;
@@ -857,7 +870,20 @@ void Runtime::wait(SubmissionHandle handle) {
       }
       if (std::chrono::steady_clock::now() >= deadline)
         throw std::runtime_error("Timed out waiting for persistent command completion; resources remain pinned");
-      std::this_thread::sleep_for(std::chrono::microseconds(50));
+      ++impl_->host_wait_poll_iterations;
+      std::chrono::microseconds delay{50};
+      if (impl_->config.persistent_wait_policy == RuntimeConfig::WaitPolicy::Adaptive) {
+        if (adaptive_polls++ < 64) continue;
+        delay = std::chrono::microseconds(adaptive_sleep_us);
+        adaptive_sleep_us = std::min<std::uint32_t>(adaptive_sleep_us * 2, 50);
+      }
+      const auto requested_sleep = std::chrono::steady_clock::now();
+      std::this_thread::sleep_for(delay);
+      const auto observed_sleep = std::chrono::steady_clock::now() - requested_sleep;
+      impl_->host_wait_requested_sleep_ns += static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(delay).count());
+      impl_->host_wait_observed_sleep_ns += static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(observed_sleep).count());
     }
     if (requested.status == SubmissionState::Failed) throw std::runtime_error(requested.error);
     return;
@@ -910,6 +936,7 @@ EpochHandle Runtime::begin_epoch() {
         &host_memory, sizeof(detail::PersistentCommandRing), cudaHostAllocMapped | cudaHostAllocPortable));
     impl_->host_ring = new (host_memory) detail::PersistentCommandRing{};
     impl_->host_ring->capacity = static_cast<std::uint32_t>(impl_->config.submission_capacity);
+    impl_->host_ring->idle_sleep_cycles = impl_->config.persistent_idle_sleep_cycles;
     impl_->ring_epoch_generation = generation;
     void* device_memory = nullptr;
 #ifdef CUDMGKRNL_TESTING
@@ -928,8 +955,9 @@ EpochHandle Runtime::begin_epoch() {
     if (testing::consume(testing::Fault::LaunchBeforeExecution))
       throw std::runtime_error("Injected launch rejection before kernel execution");
 #endif
-    detail::launch_persistent_dispatcher(impl_->device_ring, impl_->stream);
-    check_cuda("Persistent dispatcher kernel launch", cudaGetLastError());
+    check_cuda("Persistent dispatcher cooperative launch",
+               detail::launch_persistent_dispatcher(impl_->device_ring, impl_->stream,
+                                                     impl_->config.persistent_worker_ctas));
     ++impl_->kernel_launch_count;
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -1043,6 +1071,9 @@ DispatcherStats Runtime::dispatcher_stats() const {
   result.commands_published = impl_->commands_published;
   result.commands_completed = impl_->commands_completed;
   result.kernel_launch_count = impl_->kernel_launch_count;
+  result.host_wait_poll_iterations = impl_->host_wait_poll_iterations;
+  result.host_wait_requested_sleep_ns = impl_->host_wait_requested_sleep_ns;
+  result.host_wait_observed_sleep_ns = impl_->host_wait_observed_sleep_ns;
   result.outstanding_commands = static_cast<std::size_t>(std::count_if(
       impl_->queue.begin(), impl_->queue.end(), [&](std::size_t index) {
         return impl_->submissions.at(index).persistent &&
@@ -1195,6 +1226,35 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
     std::this_thread::sleep_for(std::chrono::microseconds(50));
   }
   return ring != nullptr;
+}
+void hold_resident_worker(Runtime& runtime, std::uint32_t cta) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring || cta >= runtime.impl_->config.persistent_worker_ctas)
+    throw std::out_of_range("Test resident worker CTA is unavailable");
+  ring->test_worker_cta = cta;
+  system_store(ring->test_worker_waiting, 0);
+  system_store(ring->test_release_worker, 0);
+  system_store(ring->test_hold_worker, 1);
+}
+void release_resident_worker(Runtime& runtime) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (!runtime.impl_->host_ring)
+    throw std::logic_error("Test worker release requires a retained command ring");
+  system_store(runtime.impl_->host_ring->test_release_worker, 1);
+  system_store(runtime.impl_->host_ring->test_hold_worker, 0);
+}
+bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  for (;;) {
+    {
+      std::lock_guard lock(runtime.impl_->mutex);
+      if (!runtime.impl_->host_ring) return false;
+      if (system_load(runtime.impl_->host_ring->test_worker_waiting) != 0) return true;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::microseconds(50));
+  }
 }
 void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation) {
   std::lock_guard lock(runtime.impl_->mutex);

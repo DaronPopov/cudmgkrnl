@@ -58,6 +58,10 @@ if(BUILD_TESTING)
   target_link_libraries(cudmgkrnl_mapping_benchmark PRIVATE cudmgkrnl_runtime)
   target_compile_features(cudmgkrnl_mapping_benchmark PRIVATE cxx_std_20)
 
+  add_executable(cudmgkrnl_pass03_benchmark tests/mapping/pass03_benchmark.cpp)
+  target_link_libraries(cudmgkrnl_pass03_benchmark PRIVATE cudmgkrnl_runtime)
+  target_compile_features(cudmgkrnl_pass03_benchmark PRIVATE cxx_std_20)
+
   add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
     src/execution/epoch_history.cpp src/cuda/kernels.cu
     src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp

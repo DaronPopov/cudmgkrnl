@@ -300,4 +300,140 @@ void test_runtime_mapped_operations() {
   }
 }
 
+void test_multi_cta_resident_mapping() {
+  constexpr std::size_t maximum = 1U << 20;
+  constexpr std::size_t bytes = maximum * sizeof(float);
+  const std::array<std::uint32_t, 4> worker_counts{1, 2, 4, 8};
+  const std::array<std::size_t, 17> counts{
+      1048576, 1, 262144, 7, 65536, 31, 4097, 33, 1024, 127, 257, 128,
+      256, 129, 777, 32, 255};
+  std::vector<float> x(maximum), y(maximum), out(maximum), add_out(maximum), expected_y(maximum),
+      expected_out(maximum), expected_add(maximum), actual(maximum);
+  for (std::size_t i = 0; i < maximum; ++i) {
+    x[i] = static_cast<float>(static_cast<int>(i % 251) - 125) * 0.03125F;
+    y[i] = static_cast<float>(i % 37) * 0.0625F;
+    out[i] = 0.0F;
+    add_out[i] = 0.0F;
+    expected_y[i] = y[i];
+  }
+  for (const auto workers : worker_counts) {
+    expected_y = y;
+    expected_out = out;
+    expected_add = add_out;
+    Runtime runtime(RuntimeConfig{0, {}, 16, workers});
+    runtime.start();
+    const auto xh = runtime.allocate(bytes);
+    const auto yh = runtime.allocate(bytes);
+    const auto oh = runtime.allocate(bytes);
+    const auto ah = runtime.allocate(bytes);
+    runtime.upload(xh, x.data(), bytes);
+    runtime.upload(yh, y.data(), bytes);
+    runtime.upload(oh, out.data(), bytes);
+    runtime.upload(ah, add_out.data(), bytes);
+    const auto epoch = runtime.begin_epoch();
+    const auto launches = runtime.dispatcher_stats().kernel_launch_count;
+    for (std::size_t n = 0; n < counts.size(); ++n) {
+      const auto count = counts[n];
+      mapping::MappedWorkloadDescriptor saxpy{};
+      saxpy.operation = mapping::Operation::Saxpy;
+      saxpy.input = xh; saxpy.output = yh; saxpy.geometry = {count, 128};
+      saxpy.alpha = n % 2 == 0 ? 0.5F : -1.25F;
+      const auto sh = runtime.submit(epoch, saxpy);
+
+      mapping::MappedWorkloadDescriptor transform{};
+      transform.operation = mapping::Operation::ClampedAffine;
+      transform.input = xh; transform.output = oh; transform.geometry = {count, 128};
+      transform.scale = 1.5F; transform.bias = -0.25F; transform.lower = -2.0F; transform.upper = 2.0F;
+      const auto th = runtime.submit(epoch, transform);
+
+      WorkloadDescriptor add{};
+      add.operation = WorkloadOperation::AddFloat;
+      add.input_a = xh; add.input_b = yh; add.output = ah; add.element_count = count;
+      const auto add_handle = runtime.submit(epoch, add);
+      runtime.wait(sh); runtime.wait(th); runtime.wait(add_handle);
+      for (std::size_t i = 0; i < count; ++i) {
+        expected_y[i] = saxpy.alpha * x[i] + expected_y[i];
+        const auto value = x[i] * transform.scale + transform.bias;
+        expected_out[i] = value < transform.lower ? transform.lower :
+                          value > transform.upper ? transform.upper : value;
+        expected_add[i] = x[i] + expected_y[i];
+      }
+    }
+    if (workers == 2) {
+      using namespace detail::testing;
+      const auto completed_before = runtime.epoch_status(epoch).commands_completed;
+      hold_resident_worker(runtime, 1);
+      mapping::MappedWorkloadDescriptor delayed{};
+      delayed.operation = mapping::Operation::Saxpy;
+      delayed.input = xh; delayed.output = yh; delayed.geometry = {maximum, 128};
+      delayed.alpha = 0.0F;
+      const auto pending = runtime.submit(epoch, delayed);
+      require(wait_for_resident_worker_hold(runtime, std::chrono::seconds(5)),
+              "nonleader CTA did not reach the injected completion hold");
+      require(runtime.status(pending) == SubmissionState::Executing,
+              "command completed before every participating CTA finished");
+      require(runtime.epoch_status(epoch).commands_completed == completed_before,
+              "epoch completion advanced while a worker CTA was held");
+      arm(Fault::WaitTimeout);
+      rejects([&] { runtime.wait(pending); }, "held multi-CTA command ignored its wait timeout");
+      require(runtime.status(pending) == SubmissionState::Executing,
+              "wait timeout falsely settled a held multi-CTA command");
+      rejects([&] { runtime.release(yh); }, "held multi-CTA command released a pinned buffer");
+      arm(Fault::DrainTimeout);
+      rejects([&] { runtime.drain_epoch(epoch); }, "held multi-CTA drain timeout was accepted");
+      require(runtime.epoch_status(epoch).state == EpochState::Failed,
+              "multi-CTA drain timeout did not fence the failed epoch");
+      release_resident_worker(runtime);
+      runtime.drain_epoch(epoch);
+      require(runtime.status(pending) == SubmissionState::Completed,
+              "confirmed multi-CTA recovery did not settle its delayed command");
+    }
+    require(runtime.dispatcher_stats().kernel_launch_count == launches,
+            "resident command stream launched another dispatcher kernel");
+    runtime.drain_epoch(epoch);
+    const auto next_epoch = runtime.begin_epoch();
+    mapping::MappedWorkloadDescriptor next_work{};
+    next_work.operation = mapping::Operation::Saxpy;
+    next_work.input = xh; next_work.output = yh; next_work.geometry = {1, 128};
+    next_work.alpha = 0.0F;
+    const auto next_submission = runtime.submit(next_epoch, next_work);
+    runtime.wait(next_submission);
+    runtime.drain_epoch(next_epoch);
+    require(runtime.dispatcher_stats().kernel_launch_count == launches + 1,
+            "sequential multi-CTA epoch did not start one replacement resident grid");
+    runtime.download(yh, actual.data(), bytes);
+    for (std::size_t i = 0; i < maximum; ++i)
+      if (std::abs(actual[i] - expected_y[i]) >= 1e-4F)
+        throw std::runtime_error("multi-CTA SAXPY oracle mismatch at worker count " +
+                                 std::to_string(workers) + " index " + std::to_string(i) +
+                                 " got " + std::to_string(actual[i]) + " expected " +
+                                 std::to_string(expected_y[i]));
+    runtime.download(oh, actual.data(), bytes);
+    for (std::size_t i = 0; i < maximum; ++i)
+      if (std::abs(actual[i] - expected_out[i]) >= 1e-4F)
+        throw std::runtime_error("multi-CTA transform oracle mismatch at worker count " +
+                                 std::to_string(workers) + " index " + std::to_string(i));
+    runtime.download(ah, actual.data(), bytes);
+    for (std::size_t i = 0; i < maximum; ++i)
+      if (std::abs(actual[i] - expected_add[i]) >= 1e-4F)
+        throw std::runtime_error("multi-CTA AddFloat oracle mismatch at worker count " +
+                                 std::to_string(workers) + " index " + std::to_string(i));
+    runtime.release(xh); runtime.release(yh); runtime.release(oh); runtime.release(ah);
+    runtime.shutdown();
+  }
+  {
+    Runtime invalid(RuntimeConfig{0, {}, 16, 0});
+    rejects([&] { invalid.start(); }, "zero resident worker count was accepted");
+  }
+  {
+    Runtime too_large(RuntimeConfig{0, {}, 16, 1024});
+    too_large.start();
+    rejects([&] { (void)too_large.begin_epoch(); },
+            "cooperative grid larger than available residency was accepted");
+    const auto failed = too_large.current_epoch();
+    too_large.drain_epoch(failed);
+    too_large.shutdown();
+  }
+}
+
 } // namespace cudmgkrnl::tests
