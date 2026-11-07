@@ -38,6 +38,9 @@ tests). These are outer containment bounds; they do not prove CUDA work was grac
 test process is terminated. Runtime phase waits retain their own monotonic deadlines. See the
 [PASS 05 inventory](testing/pass05-test-inventory.md), [process investigation](testing/pass05-process-investigation.md),
 [race audit](testing/pass05-race-audit.md), and [results](testing/pass05-results.md).
+For slower hardware, configure with `-DCUDMGKRNL_TEST_TIMEOUT_SCALE=2` (or another positive integer)
+to multiply all registered GPU CTest deadlines. Direct E2E and benchmark commands use an external
+`timeout` value chosen for the requested profile.
 
 ## Build and invocation
 

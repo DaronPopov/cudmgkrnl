@@ -21,6 +21,9 @@ All registered GPU CTests use the `cudmgkrnl_cuda_device` resource lock and `RUN
 cooperation among CTest participants only, not global GPU ownership. Direct executables and other
 build trees can collide. No test executable currently spawns child processes, so there is no
 subprocess tree to reap; CTest owns the directly launched test process only.
+The default CTest process deadlines are 60 s (smoke/raw mapping/E2E smoke), 90 s (Runtime mapping),
+and 180 s (Runtime lifecycle/fault tests). Configure with the positive integer
+`CUDMGKRNL_TEST_TIMEOUT_SCALE` to multiply those values for slower hardware.
 
 ## Wait and lifecycle audit
 

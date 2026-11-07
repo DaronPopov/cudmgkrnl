@@ -5,6 +5,15 @@ project(cudmgkrnl LANGUAGES CXX CUDA)
 include(CTest)
 find_package(CUDAToolkit REQUIRED)
 
+set(CUDMGKRNL_TEST_TIMEOUT_SCALE "1" CACHE STRING
+    "Positive integer multiplier for registered CTest deadlines on slower hardware")
+if(NOT CUDMGKRNL_TEST_TIMEOUT_SCALE MATCHES "^[1-9][0-9]*$")
+  message(FATAL_ERROR "CUDMGKRNL_TEST_TIMEOUT_SCALE must be a positive integer")
+endif()
+math(EXPR CUDMGKRNL_GPU_TIMEOUT_SHORT "60 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
+math(EXPR CUDMGKRNL_GPU_TIMEOUT_MAPPING "90 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
+math(EXPR CUDMGKRNL_GPU_TIMEOUT_RUNTIME "180 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -52,7 +61,7 @@ if(BUILD_TESTING)
     CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}")
   add_test(NAME cudmgkrnl_mapping_gpu_tests COMMAND cudmgkrnl_mapping_gpu_tests)
   set_tests_properties(cudmgkrnl_mapping_gpu_tests PROPERTIES
-    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT 60)
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_SHORT})
 
   add_executable(cudmgkrnl_mapping_benchmark tests/mapping/mapping_benchmark.cpp)
   target_link_libraries(cudmgkrnl_mapping_benchmark PRIVATE cudmgkrnl_runtime)
@@ -103,7 +112,7 @@ if(BUILD_TESTING)
   target_compile_features(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cxx_std_20)
   add_test(NAME cudmgkrnl_runtime_mapping_gpu COMMAND cudmgkrnl_runtime_mapping_gpu_tests)
   set_tests_properties(cudmgkrnl_runtime_mapping_gpu PROPERTIES
-    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT 90)
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_MAPPING})
 
   add_executable(cudmgkrnl_e2e
     tests/e2e/main.cpp
@@ -126,5 +135,5 @@ if(BUILD_TESTING)
   add_subdirectory(tests)
   add_test(NAME cudmgkrnl_e2e_smoke COMMAND cudmgkrnl_e2e --suite smoke)
   set_tests_properties(cudmgkrnl_e2e_smoke PROPERTIES
-    SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT 60)
+    SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_SHORT})
 endif()

@@ -1,6 +1,6 @@
 add_test(NAME cudmgkrnl_smoke COMMAND cudmgkrnl_smoke)
 set_tests_properties(cudmgkrnl_smoke PROPERTIES
-  SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT 60)
+  SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_SHORT})
 add_test(NAME cudmgkrnl_runtime_host COMMAND cudmgkrnl_runtime_host_tests)
 add_executable(cudmgkrnl_test_support_host_tests
   host/test_support_tests.cpp ../src/testing/runtime_test_hooks.cpp)
@@ -11,4 +11,4 @@ target_compile_features(cudmgkrnl_test_support_host_tests PRIVATE cxx_std_20)
 add_test(NAME cudmgkrnl_test_support_host COMMAND cudmgkrnl_test_support_host_tests)
 add_test(NAME cudmgkrnl_runtime_gpu COMMAND cudmgkrnl_runtime_gpu_tests)
 set_tests_properties(cudmgkrnl_runtime_gpu PROPERTIES
-  SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT 180)
+  SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})

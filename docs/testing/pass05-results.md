@@ -24,7 +24,7 @@ functional failure, so sanitizer qualification remains open.
   normal Runtime drain still establishes completion.
 - Registered Runtime lifecycle/fault CTest and CUDA smoke now have finite 180 s and 60 s process
   deadlines respectively. Existing mapping CTests retain 60 s/90 s bounds and the shared resource
-  lock.
+  lock. `CUDMGKRNL_TEST_TIMEOUT_SCALE` provides a positive integer multiplier for slower hardware.
 - Added a host-only gate acknowledgment/timeout test and phase-start/pass diagnostics to the GPU
   runner entry points. Added a PASS 05 process investigation, test inventory, and race audit.
   Updated testing and architecture overview with bounded-test and GPU ownership limits.
