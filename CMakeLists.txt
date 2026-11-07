@@ -110,6 +110,13 @@ if(BUILD_TESTING)
   target_compile_definitions(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE CUDMGKRNL_TESTING=1)
   target_link_libraries(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cudmgkrnl_runtime_test)
   target_compile_features(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cxx_std_20)
+  add_executable(cudmgkrnl_racecheck_reproducer tests/mapping/racecheck_reproducer.cpp)
+  target_link_libraries(cudmgkrnl_racecheck_reproducer PRIVATE cudmgkrnl_runtime_test)
+  target_compile_features(cudmgkrnl_racecheck_reproducer PRIVATE cxx_std_20)
+  add_test(NAME cudmgkrnl_mapping_focused_correctness
+    COMMAND cudmgkrnl_racecheck_reproducer --single 2 257)
+  set_tests_properties(cudmgkrnl_mapping_focused_correctness PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
   add_test(NAME cudmgkrnl_runtime_mapping_gpu COMMAND cudmgkrnl_runtime_mapping_gpu_tests)
   set_tests_properties(cudmgkrnl_runtime_mapping_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_MAPPING})

@@ -19,6 +19,13 @@ leader release-publishes completion; a second rendezvous prevents another CTA fr
 next command before that publication. The host acquire-observes the ticket before settling
 submissions and releasing buffer pins. Multiple commands in an epoch use one dispatcher launch.
 
+This protocol description is the intended source-level ordering contract; it does not itself
+establish that an instrumented cooperative launch always progresses. PASS 06 added a focused
+Runtime-path SAXPY reproducer after Racecheck showed a numerical mismatch with zero reported
+hazards. A bounded repeat also stopped during `drain_epoch()` after command completion was observed.
+The discrepancy's cause remains unresolved, so the protocol above must not be read as sanitizer
+qualification. See the [PASS 06 investigation](../testing/pass06-racecheck-investigation.md).
+
 Runtime first validates the operation, Independent scope, geometry, scalar schema, handle owner and
 generation, and required buffer extent. It resolves the pointers internally and pins unique
 allocations for the submission lifetime. SAXPY permits exact input/output aliasing because each
