@@ -26,6 +26,11 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
 void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
 void release_resident_worker(Runtime& runtime);
 bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void arm_command_observation(Runtime& runtime, std::uint32_t logical_index);
+struct CommandObservation;
+CommandObservation read_command_observation(Runtime& runtime, std::uint32_t ticket);
+struct CommandObservationLease;
+CommandObservationLease lease_command_observation(Runtime& runtime, std::uint32_t ticket);
 void clear_mutex_contention();
 void note_mutex_contention();
 bool wait_for_mutex_contention(std::chrono::milliseconds timeout);
@@ -213,6 +218,11 @@ class Runtime {
   friend void detail::testing::hold_resident_worker(Runtime&, std::uint32_t);
   friend void detail::testing::release_resident_worker(Runtime&);
   friend bool detail::testing::wait_for_resident_worker_hold(Runtime&, std::chrono::milliseconds);
+  friend void detail::testing::arm_command_observation(Runtime&, std::uint32_t);
+  friend detail::testing::CommandObservation detail::testing::read_command_observation(
+      Runtime&, std::uint32_t);
+  friend detail::testing::CommandObservationLease detail::testing::lease_command_observation(
+      Runtime&, std::uint32_t);
   friend void detail::testing::clear_mutex_contention();
   friend void detail::testing::note_mutex_contention();
   friend bool detail::testing::wait_for_mutex_contention(std::chrono::milliseconds);

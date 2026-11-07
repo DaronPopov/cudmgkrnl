@@ -111,6 +111,9 @@ if(BUILD_TESTING)
   target_link_libraries(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cudmgkrnl_runtime_test)
   target_compile_features(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cxx_std_20)
   add_executable(cudmgkrnl_racecheck_reproducer tests/mapping/racecheck_reproducer.cpp)
+  target_include_directories(cudmgkrnl_racecheck_reproducer PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
+  target_compile_definitions(cudmgkrnl_racecheck_reproducer PRIVATE CUDMGKRNL_TESTING=1)
   target_link_libraries(cudmgkrnl_racecheck_reproducer PRIVATE cudmgkrnl_runtime_test)
   target_compile_features(cudmgkrnl_racecheck_reproducer PRIVATE cxx_std_20)
   add_test(NAME cudmgkrnl_mapping_focused_correctness

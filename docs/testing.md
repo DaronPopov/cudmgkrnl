@@ -44,8 +44,9 @@ to multiply all registered GPU CTest deadlines. Direct E2E and benchmark command
 
 PASS 06 adds `cudmgkrnl_racecheck_reproducer`, which checks a single resident SAXPY command through
 the public Runtime and compares all output elements against a CPU oracle. The registered focused
-CTest case runs two CTAs over 257 elements; invoke it directly with `--single CTA ELEMENTS` for
-other geometries. `--repeat CTA COMMANDS` checks same-epoch command prefixes, and the no-argument
+CTest case runs two CTAs over 257 elements; invoke it directly with `--single CTA ELEMENTS
+[OBSERVED_INDEX]` to select one worker index (32 by default). `--repeat CTA COMMANDS` checks
+same-epoch command prefixes, and the no-argument
 mode checks warp-boundary sizes plus repeated commands. Each case has phase output so an external
 process deadline can identify whether execution stopped during setup, wait, drain, or readback.
 Racecheck has reproduced numerical mismatches with zero reported hazards, and a separate

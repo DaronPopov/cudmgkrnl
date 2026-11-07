@@ -101,3 +101,55 @@ reject command-publication, cross-CTA, host/device, lifetime, or logical schedul
 
 No root cause has been established. No production dispatcher change was made because the evidence
 is not sufficient to justify one.
+
+## Test-only worker and retirement capture
+
+The focused test runtime now has an opt-in, bounded diagnostic record. It is disabled unless the
+reproducer arms it, targets one selected logical index (32 by default), and has one record for each
+physical worker in a two-CTA, 128-thread grid (256 records). Each worker tracks repeated hits in a
+thread-local counter and stores first/last input/output bits with system-scope atomic stores; the
+probe uses no atomic read-modify-write, grid barrier, or device sleep. The test also records leader
+command-selection count and per-CTA exit checkpoints. A joined host monitor samples state during
+drain, and a diagnostic-reader lease keeps the mapped ring alive until the monitor releases it.
+That lease affects host reclamation only after device synchronization; it does not hold a GPU worker.
+Completed records are copied before the test ring is freed.
+
+A Racecheck run with the probe targeting index 32 reproduced the original numerical discrepancy.
+Host publication and the worker record agreed:
+
+```text
+operation=2 (SAXPY), ticket=1, elements=257, logical_block=128
+alpha_bits=0x3f000000
+input pointer=0x700000000, output pointer=0x700000600
+worker CTA=0, thread=32, input_bits=0xc03a0000
+```
+
+The worker observation count was 2 while the leader dispatch-selection count was 1. Both hits came
+from CTA 0/thread 32 on ticket 1. The first read old output `0x40000000` (2.0) and wrote
+`0x3f0c0000` (0.546875), the correct first SAXPY result. The second read `0x3f0c0000` and wrote
+`0xbf680000` (-0.90625), the result of applying the same SAXPY a second time. The final output
+matched that second value. This rules out an observed alpha/pointer/command-payload mismatch in this
+run and demonstrates duplicate execution of the target logical work within one observed leader
+selection. It does not yet identify which device control-flow event caused that second worker
+iteration.
+
+An earlier captured drain timeout showed `published=1`, `completed=1`, `stop=1`, `kernel_state=1`,
+dispatch exit selected, exit stage 2, and one CTA at the exit checkpoint in a two-CTA grid. That
+snapshot means only one CTA reached the recorded exit checkpoint in that attempt. With the joined
+monitor enabled, six later focused Racecheck drains completed with `kernel_state=2`, exit stage 3,
+and both CTAs at the exit checkpoint. A separate monitored attempt later exceeded its external
+process deadline while the drain call remained active; its last phase was `after-wait-before-drain`.
+The monitor prints a state sample each second during such a stall, but this bounded attempt ended
+before a progress sample was emitted. The deadline terminated only the test-owned process tree.
+
+The probe is deliberately selectable because failures also appeared at indexes 160, 192, and 224
+while a different index was being observed. Records for an observed index in those runs showed one
+correct write, while the first divergent element elsewhere matched a second application of the same
+SAXPY. These observations show that the erroneous element varies between instrumented attempts;
+they do not prove that unobserved elements were written only once.
+
+The targeted probe performs a counter increment and atomic metadata stores only for the selected
+logical index, and records dispatch/exit transitions only while explicitly armed. It adds no block
+or grid synchronization and no sleep. Because even this limited instrumentation can shift a timing-
+sensitive failure, its observations are diagnostic evidence, not proof that the same worker history
+occurred in an uninstrumented run.

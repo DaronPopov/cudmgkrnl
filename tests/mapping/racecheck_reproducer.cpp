@@ -1,20 +1,25 @@
 #include "cudmgkrnl/mapping/workload.hpp"
+#include "runtime_test_hooks.hpp"
 
 #include <cuda_runtime_api.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
 using cudmgkrnl::Runtime;
 using cudmgkrnl::RuntimeConfig;
+using cudmgkrnl::detail::testing::CommandObservation;
 using cudmgkrnl::mapping::MappedWorkloadDescriptor;
 using cudmgkrnl::mapping::Operation;
 
@@ -35,7 +40,8 @@ std::vector<float> output_values(std::size_t count) {
 [[noreturn]] void mismatch(const char* label, std::uint32_t workers, std::size_t count,
                            std::uint64_t epoch, std::uint64_t ticket, float alpha,
                            const std::vector<float>& expected,
-                           const std::vector<float>& actual) {
+                           const std::vector<float>& actual,
+                           const CommandObservation& observation) {
   const auto it = std::mismatch(expected.begin(), expected.end(), actual.begin(),
                                 [](float a, float b) { return std::abs(a - b) <= 1e-5F; });
   const auto index = static_cast<std::size_t>(it.first - expected.begin());
@@ -51,10 +57,149 @@ std::vector<float> output_values(std::size_t count) {
   const auto end = std::min(index + 3, expected.size());
   for (auto i = begin; i < end; ++i)
     std::fprintf(stderr, "  index=%zu expected=%.9g actual=%.9g\n", i, expected[i], actual[i]);
+  const auto& host = observation.host;
+  std::fprintf(stderr,
+      "HOST_PUBLISHED op=%u ticket=%u elements=%llu logical_block=%u alpha_bits=0x%08x "
+      "input=0x%llx output=0x%llx\n",
+      host.operation, host.ticket, static_cast<unsigned long long>(host.element_count),
+      host.logical_block_size, host.alpha_bits,
+      static_cast<unsigned long long>(host.input_pointer),
+      static_cast<unsigned long long>(host.output_pointer));
+  std::fprintf(stderr,
+      "DEVICE_WRITES mismatch_index=%zu observed_index=%u count=%u slots=%zu\n", index,
+      observation.observed_index, observation.worker_write_count, observation.workers.size());
+  for (std::size_t i = 0; i < observation.workers.size(); ++i) {
+    const auto& worker = observation.workers[i];
+    if (!worker.ready) continue;
+    std::fprintf(stderr,
+        "DEVICE_WRITE slot=%zu op=%u ticket=%u elements=%llu logical_block=%u "
+        "alpha_bits=0x%08x input=0x%llx output=0x%llx cta=%u thread=%u "
+        "writes=%u input_bits=0x%08x first_before=0x%08x first_after=0x%08x "
+        "last_before=0x%08x last_after=0x%08x\n",
+        i, worker.operation, worker.ticket,
+        static_cast<unsigned long long>(worker.element_count), worker.logical_block_size,
+        worker.alpha_bits, static_cast<unsigned long long>(worker.input_pointer),
+        static_cast<unsigned long long>(worker.output_pointer), worker.cta, worker.thread,
+        worker.write_count, worker.input_bits, worker.first_output_before_bits,
+        worker.first_output_after_bits, worker.last_output_before_bits,
+        worker.last_output_after_bits);
+    std::fprintf(stderr,
+        "%s HOST_DEVICE_MATCH op=%u ticket=%u elements=%u alpha_bits=%u input_pointer=%u "
+        "output_pointer=%u\n",
+        label, worker.operation == host.operation, worker.ticket == host.ticket,
+        worker.element_count == host.element_count,
+        worker.alpha_bits == host.alpha_bits,
+        worker.input_pointer == host.input_pointer,
+        worker.output_pointer == host.output_pointer);
+  }
+  const auto& dispatcher = observation.dispatcher;
+  std::fprintf(stderr,
+      "DISPATCH_STATE dispatch_count=%u ticket=%u published=%u completed=%u stop=%u kernel_state=%u "
+      "dispatch_exit=%u exit_stage=%u exit_ctas=%u\n",
+      dispatcher.dispatch_count, dispatcher.dispatch_ticket, dispatcher.published,
+      dispatcher.completed,
+      dispatcher.stop, dispatcher.kernel_state, dispatcher.dispatch_exit,
+      dispatcher.exit_stage, dispatcher.exit_ctas);
   throw std::runtime_error("focused mapping CPU oracle mismatch");
 }
 
-void verify_one(std::uint32_t workers, std::size_t count) {
+void print_observation(const char* label, const CommandObservation& observation) {
+  const auto& host = observation.host;
+  const auto& dispatcher = observation.dispatcher;
+  std::fprintf(stderr,
+      "%s HOST op=%u ticket=%u elements=%llu block=%u observed_index=%u alpha_bits=0x%08x "
+      "input=0x%llx output=0x%llx worker_writes=%u dispatch_count=%u "
+      "dispatch_ticket=%u published=%u completed=%u stop=%u kernel_state=%u "
+      "exit=%u exit_stage=%u exit_ctas=%u\n",
+      label, host.operation, host.ticket,
+      static_cast<unsigned long long>(host.element_count), host.logical_block_size,
+      observation.observed_index,
+      host.alpha_bits, static_cast<unsigned long long>(host.input_pointer),
+      static_cast<unsigned long long>(host.output_pointer), observation.worker_write_count,
+      dispatcher.dispatch_count, dispatcher.dispatch_ticket, dispatcher.published,
+      dispatcher.completed, dispatcher.stop,
+      dispatcher.kernel_state, dispatcher.dispatch_exit, dispatcher.exit_stage,
+      dispatcher.exit_ctas);
+  for (std::size_t i = 0; i < observation.workers.size(); ++i) {
+    const auto& worker = observation.workers[i];
+    if (!worker.ready) continue;
+    std::fprintf(stderr,
+        "%s DEVICE slot=%zu op=%u ticket=%u elements=%llu block=%u alpha_bits=0x%08x "
+        "input=0x%llx output=0x%llx cta=%u thread=%u writes=%u input_bits=0x%08x "
+        "first_before=0x%08x first_after=0x%08x "
+        "last_before=0x%08x last_after=0x%08x\n",
+        label, i, worker.operation, worker.ticket,
+        static_cast<unsigned long long>(worker.element_count), worker.logical_block_size,
+        worker.alpha_bits, static_cast<unsigned long long>(worker.input_pointer),
+        static_cast<unsigned long long>(worker.output_pointer), worker.cta, worker.thread,
+        worker.write_count, worker.input_bits, worker.first_output_before_bits,
+        worker.first_output_after_bits, worker.last_output_before_bits,
+        worker.last_output_after_bits);
+    std::fprintf(stderr,
+        "%s HOST_DEVICE_MATCH op=%u ticket=%u elements=%u alpha_bits=%u input_pointer=%u "
+        "output_pointer=%u\n",
+        label, worker.operation == host.operation, worker.ticket == host.ticket,
+        worker.element_count == host.element_count,
+        worker.alpha_bits == host.alpha_bits,
+        worker.input_pointer == host.input_pointer,
+        worker.output_pointer == host.output_pointer);
+  }
+  std::fflush(stderr);
+}
+
+void drain_with_diagnostics(Runtime& runtime, cudmgkrnl::EpochHandle epoch,
+                            std::uint32_t ticket) {
+  auto lease = cudmgkrnl::detail::testing::lease_command_observation(runtime, ticket);
+  std::atomic<bool> stop_monitor{false};
+  CommandObservation latest{};
+  std::string monitor_error;
+  std::thread monitor;
+  try {
+    monitor = std::thread([&] {
+      try {
+        auto report_at = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while (!stop_monitor.load(std::memory_order_acquire)) {
+          latest = cudmgkrnl::detail::testing::read_command_observation(lease);
+          const auto now = std::chrono::steady_clock::now();
+          if (now >= report_at) {
+            print_observation("DRAIN_PROGRESS", latest);
+            report_at = now + std::chrono::seconds(1);
+          }
+          if (latest.dispatcher.kernel_state == 2) break;
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        latest = cudmgkrnl::detail::testing::read_command_observation(lease);
+      } catch (const std::exception& error) {
+        monitor_error = error.what();
+      } catch (...) {
+        monitor_error = "non-standard diagnostic monitor failure";
+      }
+      cudmgkrnl::detail::testing::release_command_observation(lease);
+    });
+  } catch (...) {
+    cudmgkrnl::detail::testing::release_command_observation(lease);
+    throw;
+  }
+  try {
+    runtime.drain_epoch(epoch);
+  } catch (const std::exception& error) {
+    stop_monitor.store(true, std::memory_order_release);
+    monitor.join();
+    std::fprintf(stderr, "DRAIN_FAILURE: %s\n", error.what());
+    print_observation("DRAIN_FINAL", latest);
+    if (!monitor_error.empty()) std::fprintf(stderr, "DRAIN_MONITOR_FAILURE: %s\n", monitor_error.c_str());
+    // The Runtime retains an uncertain CUDA stream. End only this test process instead of
+    // entering an unbounded destructor synchronization during stack unwinding.
+    std::_Exit(125);
+  }
+  stop_monitor.store(true, std::memory_order_release);
+  monitor.join();
+  print_observation("AFTER_DRAIN", latest);
+  if (!monitor_error.empty()) throw std::runtime_error("Drain monitor failed: " + monitor_error);
+}
+
+void verify_one(std::uint32_t workers, std::size_t count, std::size_t observed_index) {
+  if (observed_index >= count) throw std::invalid_argument("observed index is outside the workload");
   auto phase = [&](const char* name) {
     std::fprintf(stderr, "PHASE single ctas=%u work_items=%zu %s\n", workers, count, name);
     std::fflush(stderr);
@@ -82,13 +227,17 @@ void verify_one(std::uint32_t workers, std::size_t count) {
   work.output = yh;
   work.geometry = {count, 128};
   work.alpha = alpha;
+  cudmgkrnl::detail::testing::arm_command_observation(
+      runtime, static_cast<std::uint32_t>(observed_index));
   phase("before-submit");
   const auto submission = runtime.submit(epoch, work);
   phase("before-wait");
   runtime.wait(submission);
   phase("after-wait-before-drain");
   for (std::size_t i = 0; i < count; ++i) expected[i] = alpha * x[i] + expected[i];
-  runtime.drain_epoch(epoch);
+  drain_with_diagnostics(runtime, epoch, 1);
+  const auto retired_observation =
+      cudmgkrnl::detail::testing::read_command_observation(runtime, 1);
   phase("after-drain-before-download");
   runtime.download(yh, actual.data(), count * sizeof(float));
   phase("after-download");
@@ -96,7 +245,8 @@ void verify_one(std::uint32_t workers, std::size_t count) {
     throw std::runtime_error("single-command submission did not complete");
   if (std::mismatch(expected.begin(), expected.end(), actual.begin(),
                     [](float a, float b) { return std::abs(a - b) <= 1e-5F; }).first != expected.end())
-    mismatch("single", workers, count, epoch.generation(), 1, alpha, expected, actual);
+    mismatch("single", workers, count, epoch.generation(), 1, alpha, expected, actual,
+             retired_observation);
   runtime.release(xh);
   runtime.release(yh);
   runtime.shutdown();
@@ -116,6 +266,7 @@ void verify_prefix(std::uint32_t workers, std::size_t count, std::size_t command
   const auto epoch = runtime.begin_epoch();
 
   constexpr float alpha = 0.5F;
+  cudmgkrnl::detail::testing::arm_command_observation(runtime, 32);
   std::size_t submitted = 0;
   while (submitted < commands) {
     const auto batch = std::min<std::size_t>(3, commands - submitted);
@@ -135,13 +286,16 @@ void verify_prefix(std::uint32_t workers, std::size_t count, std::size_t command
     submitted += batch;
   }
 
-  runtime.drain_epoch(epoch);
+  drain_with_diagnostics(runtime, epoch, static_cast<std::uint32_t>(commands));
+  const auto retired_observation = cudmgkrnl::detail::testing::read_command_observation(
+      runtime, static_cast<std::uint32_t>(commands));
+  print_observation("AFTER_DRAIN", retired_observation);
   runtime.download(yh, actual.data(), count * sizeof(float));
   const auto stats = runtime.dispatcher_stats();
   if (std::mismatch(expected.begin(), expected.end(), actual.begin(),
                     [](float a, float b) { return std::abs(a - b) <= 1e-5F; }).first != expected.end())
     mismatch("prefix", workers, count, epoch.generation(), stats.commands_published,
-             alpha, expected, actual);
+             alpha, expected, actual, retired_observation);
   runtime.release(xh);
   runtime.release(yh);
   runtime.shutdown();
@@ -152,6 +306,14 @@ unsigned number(const char* text, const char* name) {
   const auto value = std::strtoul(text, &end, 10);
   if (!end || *end || value == 0 || value > 1024)
     throw std::invalid_argument(std::string("invalid ") + name);
+  return static_cast<unsigned>(value);
+}
+
+unsigned index_number(const char* text) {
+  char* end = nullptr;
+  const auto value = std::strtoul(text, &end, 10);
+  if (!end || *end || value > 0xffffffffUL)
+    throw std::invalid_argument("invalid observed index");
   return static_cast<unsigned>(value);
 }
 }  // namespace
@@ -173,24 +335,26 @@ int main(int argc, char** argv) {
       }
       return 0;
     }
-    if (argc == 4 && std::string(argv[1]) == "--single") {
+    if ((argc == 4 || argc == 5) && std::string(argv[1]) == "--single") {
       const auto workers = number(argv[2], "CTA count");
       const auto count = number(argv[3], "element count");
-      verify_one(workers, count);
+      const auto observed_index = argc == 5 ? index_number(argv[4]) : 32U;
+      verify_one(workers, count, observed_index);
       std::printf("PASS single command ctas=%u work_items=%u\n", workers, count);
       return 0;
     }
     if (argc != 1) throw std::invalid_argument(
-        "usage: cudmgkrnl_racecheck_reproducer [--repeat CTA COMMANDS | --single CTA ELEMENTS]");
+        "usage: cudmgkrnl_racecheck_reproducer [--repeat CTA COMMANDS | "
+        "--single CTA ELEMENTS [OBSERVED_INDEX]]");
     constexpr std::array<std::size_t, 15> counts{
         1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128};
     for (const auto workers : {1U, 2U})
       for (const auto count : counts) {
-        verify_one(workers, count);
+        verify_one(workers, count, std::min<std::size_t>(32, count - 1));
         std::printf("PASS single command ctas=%u work_items=%zu\n", workers, count);
       }
     for (const auto count : {129U, 255U, 256U, 257U, 777U, 1024U, 4097U}) {
-      verify_one(2, count);
+      verify_one(2, count, 32);
       std::printf("PASS single command ctas=2 work_items=%u\n", count);
     }
     for (unsigned prefix = 1; prefix <= 24; ++prefix) {

@@ -9,16 +9,91 @@ namespace cudmgkrnl::detail {
 namespace {
 namespace cg = cooperative_groups;
 
+#ifdef CUDMGKRNL_TESTING
+__device__ inline void diagnostic_store(std::uint32_t& field, std::uint32_t value) {
+  cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> ref(field);
+  ref.store(value, cuda::memory_order_relaxed);
+}
+
+__device__ inline std::uint32_t diagnostic_load(std::uint32_t& field) {
+  cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> ref(field);
+  return ref.load(cuda::memory_order_relaxed);
+}
+
+__device__ inline void diagnostic_store_pointer(std::uint32_t& low, std::uint32_t& high,
+                                                const void* pointer) {
+  const auto value = reinterpret_cast<std::uintptr_t>(pointer);
+  diagnostic_store(low, static_cast<std::uint32_t>(value));
+  diagnostic_store(high, static_cast<std::uint32_t>(value >> 32));
+}
+
+__device__ inline void observe_worker_command(PersistentCommandRing* ring,
+                                              const DeviceCommand& command,
+                                              std::uint32_t ticket,
+                                              std::uint64_t logical_index,
+                                              std::uint32_t slot,
+                                              std::uint32_t write_count) {
+  if (slot >= kTestObservationWorkerSlots) return;
+  auto& observation = ring->test_worker_observations[slot];
+  if (write_count == 1) diagnostic_store(observation.ready, 0);
+  diagnostic_store(observation.write_count, write_count);
+  diagnostic_store(observation.operation, static_cast<std::uint32_t>(command.operation));
+  diagnostic_store(observation.ticket, ticket);
+  diagnostic_store(observation.element_count_low,
+                   static_cast<std::uint32_t>(command.element_count));
+  diagnostic_store(observation.element_count_high,
+                   static_cast<std::uint32_t>(command.element_count >> 32));
+  diagnostic_store(observation.logical_block_size, command.logical_block_size);
+  diagnostic_store(observation.cta, blockIdx.x);
+  diagnostic_store(observation.thread, threadIdx.x);
+  if (command.operation == DeviceOperation::Saxpy) {
+    const auto& args = command.arguments.saxpy;
+    diagnostic_store(observation.alpha_bits, __float_as_uint(args.alpha));
+    diagnostic_store_pointer(observation.input_pointer_low, observation.input_pointer_high,
+                             args.input);
+    diagnostic_store_pointer(observation.output_pointer_low, observation.output_pointer_high,
+                             args.output);
+    diagnostic_store(observation.input_bits, __float_as_uint(args.input[logical_index]));
+    const auto before = __float_as_uint(args.output[logical_index]);
+    if (write_count == 1) diagnostic_store(observation.first_output_before_bits, before);
+    diagnostic_store(observation.last_output_before_bits, before);
+  }
+}
+
+__device__ inline void observe_worker_result(PersistentCommandRing* ring,
+                                             const DeviceCommand& command,
+                                             std::uint64_t logical_index,
+                                             std::uint32_t slot,
+                                             std::uint32_t write_count) {
+  if (slot >= kTestObservationWorkerSlots || command.operation != DeviceOperation::Saxpy) return;
+  auto& observation = ring->test_worker_observations[slot];
+  const auto after = __float_as_uint(command.arguments.saxpy.output[logical_index]);
+  if (write_count == 1) diagnostic_store(observation.first_output_after_bits, after);
+  diagnostic_store(observation.last_output_after_bits, after);
+  cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> ready(observation.ready);
+  ready.store(1, cuda::memory_order_release);
+}
+#endif
+
 __global__ void persistent_kernel(PersistentCommandRing* ring) {
   const auto grid = cg::this_grid();
   const bool leader = blockIdx.x == 0 && threadIdx.x == 0;
   if (leader) {
     cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> state(ring->kernel_state);
     state.store(1, cuda::memory_order_release);
+#ifdef CUDMGKRNL_TESTING
+    if (diagnostic_load(ring->test_observation_enabled) != 0)
+      diagnostic_store(ring->test_dispatcher_observation.kernel_state, 1);
+#endif
   }
   grid.sync();
 
   std::uint32_t consumed = 0;
+#ifdef CUDMGKRNL_TESTING
+  std::uint32_t diagnostic_dispatch_count = 0;
+  std::uint32_t diagnostic_ticket = 0;
+  std::uint32_t diagnostic_worker_write_count = 0;
+#endif
   for (;;) {
     if (leader) {
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> published(ring->published);
@@ -30,15 +105,48 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
       if (consumed < limit) {
         ring->dispatch_ticket = consumed + 1;
         ring->dispatch_exit = 0;
+#ifdef CUDMGKRNL_TESTING
+        if (diagnostic_load(ring->test_observation_enabled) != 0) {
+          ++diagnostic_dispatch_count;
+          diagnostic_store(ring->test_dispatcher_observation.dispatch_count,
+                           diagnostic_dispatch_count);
+          diagnostic_store(ring->test_dispatcher_observation.dispatch_ticket, consumed + 1);
+          diagnostic_store(ring->test_dispatcher_observation.dispatch_exit, 0);
+          diagnostic_store(ring->test_dispatcher_observation.published, limit);
+          diagnostic_store(ring->test_dispatcher_observation.completed, consumed);
+          diagnostic_store(ring->test_dispatcher_observation.stop, stopping ? 1 : 0);
+        }
+#endif
       } else {
         ring->dispatch_ticket = 0;
         ring->dispatch_exit = stopping ? 1 : 0;
+#ifdef CUDMGKRNL_TESTING
+        if (stopping && diagnostic_load(ring->test_observation_enabled) != 0) {
+          diagnostic_store(ring->test_dispatcher_observation.dispatch_ticket, 0);
+          diagnostic_store(ring->test_dispatcher_observation.dispatch_exit, 1);
+          diagnostic_store(ring->test_dispatcher_observation.published, limit);
+          cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> completed(ring->completed);
+          diagnostic_store(ring->test_dispatcher_observation.completed,
+                           completed.load(cuda::memory_order_acquire));
+          diagnostic_store(ring->test_dispatcher_observation.stop, 1);
+          for (std::uint32_t cta = 0; cta < kTestObservationMaxCtas; ++cta)
+            diagnostic_store(ring->test_dispatcher_observation.exit_cta_progress[cta], 0);
+          diagnostic_store(ring->test_dispatcher_observation.exit_stage, 1);
+        }
+#endif
         if (!stopping && ring->idle_sleep_cycles != 0)
           __nanosleep(ring->idle_sleep_cycles);
       }
     }
     grid.sync();
     if (ring->dispatch_exit != 0) {
+#ifdef CUDMGKRNL_TESTING
+      if (threadIdx.x == 0 && diagnostic_load(ring->test_observation_enabled) != 0) {
+        if (blockIdx.x < kTestObservationMaxCtas)
+          diagnostic_store(ring->test_dispatcher_observation.exit_cta_progress[blockIdx.x], 1);
+        if (leader) diagnostic_store(ring->test_dispatcher_observation.exit_stage, 2);
+      }
+#endif
 #ifdef CUDMGKRNL_TESTING
       if (leader) {
         cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_exit);
@@ -69,8 +177,31 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
 #endif
     const std::uint64_t stride = static_cast<std::uint64_t>(gridDim.x) * blockDim.x;
     for (std::uint64_t i = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-         i < command.element_count; i += stride)
+         i < command.element_count; i += stride) {
+#ifdef CUDMGKRNL_TESTING
+      std::uint32_t observation_slot = 0;
+      bool observation_armed = false;
+      if (i == ring->test_observed_index &&
+          diagnostic_load(ring->test_observation_enabled) != 0) {
+        if (diagnostic_ticket != ticket) {
+          diagnostic_ticket = ticket;
+          diagnostic_worker_write_count = 0;
+        }
+        observation_slot = blockIdx.x * kTestObservationThreadsPerCta + threadIdx.x;
+        ++diagnostic_worker_write_count;
+        observation_armed = observation_slot < kTestObservationWorkerSlots;
+        if (observation_armed)
+          observe_worker_command(ring, command, ticket, i, observation_slot,
+                                 diagnostic_worker_write_count);
+      }
+#endif
       execute_device_command(command, i);
+#ifdef CUDMGKRNL_TESTING
+      if (observation_armed)
+        observe_worker_result(ring, command, i, observation_slot,
+                              diagnostic_worker_write_count);
+#endif
+    }
 #ifdef CUDMGKRNL_TESTING
     if (threadIdx.x == 0) {
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_worker);
@@ -88,13 +219,25 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
     if (leader) {
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> completed(ring->completed);
       completed.store(consumed, cuda::memory_order_release);
+#ifdef CUDMGKRNL_TESTING
+      if (diagnostic_load(ring->test_observation_enabled) != 0)
+        diagnostic_store(ring->test_dispatcher_observation.completed, consumed);
+#endif
     }
     grid.sync();
   }
   grid.sync();
   if (leader) {
+#ifdef CUDMGKRNL_TESTING
+    if (diagnostic_load(ring->test_observation_enabled) != 0)
+      diagnostic_store(ring->test_dispatcher_observation.exit_stage, 3);
+#endif
     cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> state(ring->kernel_state);
     state.store(2, cuda::memory_order_release);
+#ifdef CUDMGKRNL_TESTING
+    if (diagnostic_load(ring->test_observation_enabled) != 0)
+      diagnostic_store(ring->test_dispatcher_observation.kernel_state, 2);
+#endif
   }
 }
 

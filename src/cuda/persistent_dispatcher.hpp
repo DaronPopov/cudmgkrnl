@@ -28,6 +28,46 @@ struct alignas(8) DeviceCommand {
   } arguments;
 };
 
+#ifdef CUDMGKRNL_TESTING
+constexpr std::uint32_t kTestObservationMaxCtas = 2;
+constexpr std::uint32_t kTestObservationThreadsPerCta = 128;
+constexpr std::uint32_t kTestObservationWorkerSlots =
+    kTestObservationMaxCtas * kTestObservationThreadsPerCta;
+struct alignas(4) TestWorkerObservation {
+  std::uint32_t ready = 0;
+  std::uint32_t write_count = 0;
+  std::uint32_t operation = 0;
+  std::uint32_t ticket = 0;
+  std::uint32_t element_count_low = 0;
+  std::uint32_t element_count_high = 0;
+  std::uint32_t logical_block_size = 0;
+  std::uint32_t alpha_bits = 0;
+  std::uint32_t input_pointer_low = 0;
+  std::uint32_t input_pointer_high = 0;
+  std::uint32_t output_pointer_low = 0;
+  std::uint32_t output_pointer_high = 0;
+  std::uint32_t cta = 0;
+  std::uint32_t thread = 0;
+  std::uint32_t input_bits = 0;
+  std::uint32_t first_output_before_bits = 0;
+  std::uint32_t first_output_after_bits = 0;
+  std::uint32_t last_output_before_bits = 0;
+  std::uint32_t last_output_after_bits = 0;
+};
+
+struct alignas(4) TestDispatcherObservation {
+  std::uint32_t dispatch_count = 0;
+  std::uint32_t dispatch_ticket = 0;
+  std::uint32_t dispatch_exit = 0;
+  std::uint32_t published = 0;
+  std::uint32_t completed = 0;
+  std::uint32_t stop = 0;
+  std::uint32_t kernel_state = 0;
+  std::uint32_t exit_stage = 0;
+  std::uint32_t exit_cta_progress[kTestObservationMaxCtas]{};
+};
+#endif
+
 static_assert(std::is_trivially_copyable_v<DeviceCommand>);
 static_assert(alignof(DeviceCommand) == 8 && sizeof(DeviceCommand) == 48);
 static_assert(offsetof(DeviceCommand, operation) == 0);
@@ -55,14 +95,19 @@ struct alignas(64) PersistentCommandRing {
   alignas(4) std::uint32_t test_hold_worker = 0;
   alignas(4) std::uint32_t test_release_worker = 0;
   alignas(4) std::uint32_t test_worker_waiting = 0;
+  alignas(4) std::uint32_t test_observation_enabled = 0;
+  alignas(4) std::uint32_t test_observed_index = 32;
+  alignas(4) std::uint32_t test_diagnostic_readers = 0;
+  TestWorkerObservation test_worker_observations[kTestObservationWorkerSlots]{};
+  TestDispatcherObservation test_dispatcher_observation{};
 #endif
   DeviceCommand commands[kPersistentRingCapacity]{};
 };
 
 static_assert(std::is_trivially_copyable_v<PersistentCommandRing>);
 #ifdef CUDMGKRNL_TESTING
-static_assert(sizeof(PersistentCommandRing) == 49280);
-static_assert(offsetof(PersistentCommandRing, commands) == 72);
+static_assert(sizeof(PersistentCommandRing) == 68736);
+static_assert(offsetof(PersistentCommandRing, commands) == 19584);
 #else
 static_assert(sizeof(PersistentCommandRing) == 49216);
 static_assert(offsetof(PersistentCommandRing, commands) == 32);

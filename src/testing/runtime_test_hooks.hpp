@@ -1,6 +1,7 @@
 #pragma once
 
 #ifdef CUDMGKRNL_TESTING
+#include <array>
 #include <condition_variable>
 #include <chrono>
 #include <cstdint>
@@ -9,6 +10,57 @@
 namespace cudmgkrnl { class Runtime; }
 
 namespace cudmgkrnl::detail::testing {
+constexpr std::size_t kCommandObservationSlots = 256;
+struct PublishedCommandObservation {
+  std::uint32_t operation = 0;
+  std::uint32_t ticket = 0;
+  std::uint32_t logical_block_size = 0;
+  std::uint64_t element_count = 0;
+  std::uint32_t alpha_bits = 0;
+  std::uintptr_t input_pointer = 0;
+  std::uintptr_t output_pointer = 0;
+};
+struct WorkerCommandObservation {
+  bool ready = false;
+  std::uint32_t write_count = 0;
+  std::uint32_t operation = 0;
+  std::uint32_t ticket = 0;
+  std::uint32_t logical_block_size = 0;
+  std::uint64_t element_count = 0;
+  std::uint32_t alpha_bits = 0;
+  std::uintptr_t input_pointer = 0;
+  std::uintptr_t output_pointer = 0;
+  std::uint32_t cta = 0;
+  std::uint32_t thread = 0;
+  std::uint32_t input_bits = 0;
+  std::uint32_t first_output_before_bits = 0;
+  std::uint32_t first_output_after_bits = 0;
+  std::uint32_t last_output_before_bits = 0;
+  std::uint32_t last_output_after_bits = 0;
+};
+struct DispatcherObservation {
+  std::uint32_t dispatch_count = 0;
+  std::uint32_t dispatch_ticket = 0;
+  std::uint32_t dispatch_exit = 0;
+  std::uint32_t published = 0;
+  std::uint32_t completed = 0;
+  std::uint32_t stop = 0;
+  std::uint32_t kernel_state = 0;
+  std::uint32_t exit_stage = 0;
+  std::uint32_t exit_ctas = 0;
+};
+struct CommandObservation {
+  PublishedCommandObservation host;
+  std::uint32_t observed_index = 32;
+  std::uint32_t worker_write_count = 0;
+  std::array<WorkerCommandObservation, kCommandObservationSlots> workers{};
+  DispatcherObservation dispatcher;
+};
+struct CommandObservationLease {
+  void* ring = nullptr;
+  std::uint32_t ticket = 0;
+};
+
 enum class Fault { HostAlloc, DeviceMap, LaunchBeforeExecution, StartupQuery, StartupTimeout,
                    WaitQuery, DrainQuery, DrainTimeout, RecoverySync, HoldExitOnLaunch,
                    TransferSync, WaitTimeout };
@@ -42,6 +94,11 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
 void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
 void release_resident_worker(Runtime& runtime);
 bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+void arm_command_observation(Runtime& runtime, std::uint32_t logical_index);
+CommandObservation read_command_observation(Runtime& runtime, std::uint32_t ticket);
+CommandObservationLease lease_command_observation(Runtime& runtime, std::uint32_t ticket);
+CommandObservation read_command_observation(const CommandObservationLease& lease);
+void release_command_observation(CommandObservationLease& lease);
 void clear_mutex_contention();
 void note_mutex_contention();
 bool wait_for_mutex_contention(std::chrono::milliseconds timeout);

@@ -2,10 +2,12 @@
 
 ## Classification
 
-**Unresolved; no production or test-oracle defect is confirmed.** The numerical discrepancy is
-reproducible under Racecheck in both the existing mapping integration executable and the focused
-Runtime-path SAXPY reproducer, but it is not yet repeatable on every attempt. A separate
-instrumented attempt also stalled during epoch drain after command completion was observed.
+**Partially isolated; the triggering control-flow defect remains unresolved.** The numerical
+discrepancy is reproducible under Racecheck in both the existing mapping integration executable
+and focused Runtime-path SAXPY reproducer, but it is intermittent and can move to another element.
+A test-only device probe captured the host-published command unchanged, then observed the same worker
+execute the target index twice under one leader dispatch selection. A separate instrumented attempt
+also stalled during epoch drain after command completion was observed.
 
 ## Evidence
 
@@ -16,10 +18,16 @@ instrumented attempt also stalled during epoch drain after command completion wa
   explained by float rounding.
 - The focused case passed isolated Racecheck, Memcheck, Synccheck, and uninstrumented runs on other
   attempts. This inconsistency means a passing run cannot establish repair.
-- A Racecheck repetition stopped in `drain_epoch()`. The drain path has a 10-second monotonic
-  deadline, but exception unwinding can enter Runtime destruction while stream completion remains
-  uncertain. The outer process deadline contained the owned test process. This observation does not
-  establish whether the cooperative kernel, instrumentation, or another condition prevented exit.
+- Host and worker observations matched operation, ticket, element count, logical block size, alpha
+  bits (`0x3f000000`), and input/output pointers. The first output write at index 32 was correct. The
+  same CTA 0/thread 32 then recorded a second write for ticket 1, producing the value from applying
+  the correct SAXPY twice. The leader selected ticket 1 once.
+- One drain timeout snapshot showed published=completed=1, stop=1, kernel_state=1, dispatch exit
+  selected, and one of two CTAs at the exit checkpoint. Other runs retired normally. The cause of
+  the missing CTA progress is not established; one later drain call exceeded the process bound
+  before its internal phase timeout could snapshot the ring.
+- The failure moved to indexes 160 and 192 in later runs when another index was observed. Those
+  targeted records were correct, which limits the conclusion to the captured index/run.
 - Source review found explicit system-scope release/acquire ticket publication and completion,
   plus cooperative grid barriers around command selection and execution. Review alone is not enough
   to prove runtime behavior under the failing instrumented schedule.
@@ -27,10 +35,12 @@ instrumented attempt also stalled during epoch drain after command completion wa
 ## Changes and invariant status
 
 No production ordering, dispatcher, operation, scheduling, or buffer-lifetime code was changed.
-No tolerance was widened and no failing workload was skipped. The only implementation change is a
-small diagnostic test executable with a public Runtime path, pre-execution output readback, exact
-CPU oracle, focused geometry option, and phase messages. CTest registers its bounded 2-CTA,
-257-element focused case.
+No tolerance was widened and no failing workload was skipped. The diagnostic test runtime has an opt-in bounded record for one selected logical index, one record
+per physical worker in a 2-CTA grid, leader dispatch count, and per-CTA retirement progress. The
+probe uses system-scope atomic stores, no device barrier, and no device sleep. A joined host monitor
+observes drain state while a reader lease protects the mapped diagnostic ring until monitor exit.
+The public Runtime reproducer validates initial output state, compares against an exact CPU oracle,
+and accepts a target index. CTest registers the 2-CTA, 257-element case targeting index 32.
 
 The intended invariant remains: host command payload writes happen before release publication;
 workers observe a fully published ticket and common command; all output stores happen before
