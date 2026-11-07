@@ -13,7 +13,7 @@
       "binaryDir": "${sourceDir}/build/debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "CUMGKRL_CUDA_ARCHITECTURES": "86"
+        "CUDMGKRNL_CUDA_ARCHITECTURES": "86"
       }
     },
     {
@@ -23,7 +23,7 @@
       "binaryDir": "${sourceDir}/build/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CUMGKRL_CUDA_ARCHITECTURES": "86"
+        "CUDMGKRNL_CUDA_ARCHITECTURES": "86"
       }
     }
   ],

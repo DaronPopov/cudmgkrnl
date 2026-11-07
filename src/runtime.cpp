@@ -1,8 +1,8 @@
-#include "megakernel/runtime.hpp"
-#include "megakernel/memory/device_allocation.hpp"
+#include "cudmgkrnl/runtime.hpp"
+#include "cudmgkrnl/memory/device_allocation.hpp"
 #include "runtime_probe.hpp"
 #include "persistent_dispatcher.hpp"
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
 #include "runtime_test_hooks.hpp"
 #endif
 
@@ -20,18 +20,20 @@
 #include <string>
 #include <thread>
 #include <chrono>
+#include <utility>
 #include <vector>
 
-namespace megakernel {
+namespace cudmgkrnl {
 namespace detail {
 void launch_add_kernel(cudaStream_t, const float*, const float*, float*, std::size_t);
 }
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
 namespace testing = detail::testing;
 #endif
 namespace {
 std::atomic<std::uint64_t> next_runtime_id{1};
 constexpr std::size_t kMaxSubmissionCapacity = 1024;
+constexpr std::size_t kEpochHistoryCapacity = 64;
 constexpr std::size_t kMaxAddElements = static_cast<std::size_t>(0x7fffffffU) * 128U;
 
 std::runtime_error cuda_failure(const char* operation, cudaError_t error) {
@@ -49,7 +51,7 @@ void system_store(std::uint32_t& value, std::uint32_t desired) {
   ref.store(desired, cuda::memory_order_release);
 }
 std::unique_lock<std::mutex> lock_runtime_mutex(std::mutex& mutex) {
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
   if (mutex.try_lock()) return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
   testing::note_mutex_contention();
   mutex.lock();
@@ -106,6 +108,14 @@ struct Runtime::Impl {
     std::string error;
     std::uint32_t persistent_ticket = 0;
     bool persistent = false;
+    std::uint64_t epoch_generation = 0;
+  };
+  struct EpochRecord {
+    std::uint64_t generation = 0;
+    EpochState state = EpochState::Starting;
+    std::uint64_t commands_admitted = 0;
+    std::uint64_t commands_completed = 0;
+    std::string failure;
   };
   void release_references(SubmissionRecord& record) {
     if (!record.references_held) return;
@@ -151,18 +161,56 @@ struct Runtime::Impl {
   cudaMemPool_t pool = nullptr;
   std::atomic<bool> admitted = false;
   bool stopped = false;
+  bool transfer_unconfirmed = false;
   std::size_t logical_bytes = 0;
   std::size_t allocation_count = 0;
   std::vector<SubmissionRecord> submissions;
   std::vector<std::size_t> queue;
+  std::vector<EpochRecord> epochs;
+  std::uint64_t next_epoch_generation = 1;
+  bool epoch_ids_exhausted = false;
   mutable std::mutex mutex;
   std::vector<Slot> slots;
-  DispatcherState dispatcher_state = DispatcherState::Inactive;
   detail::PersistentCommandRing* host_ring = nullptr;
   detail::PersistentCommandRing* device_ring = nullptr;
+  std::uint64_t ring_epoch_generation = 0;
   std::uint64_t commands_published = 0;
   std::uint64_t commands_completed = 0;
   std::uint64_t kernel_launch_count = 0;
+
+  EpochRecord* current_epoch() { return epochs.empty() ? nullptr : &epochs.back(); }
+  const EpochRecord* current_epoch() const { return epochs.empty() ? nullptr : &epochs.back(); }
+  EpochRecord* find_epoch(std::uint64_t generation) {
+    const auto found = std::find_if(epochs.begin(), epochs.end(), [&](const auto& epoch) {
+      return epoch.generation == generation;
+    });
+    return found == epochs.end() ? nullptr : &*found;
+  }
+  const EpochRecord* find_epoch(std::uint64_t generation) const {
+    const auto found = std::find_if(epochs.begin(), epochs.end(), [&](const auto& epoch) {
+      return epoch.generation == generation;
+    });
+    return found == epochs.end() ? nullptr : &*found;
+  }
+  void set_epoch_state(EpochState state) {
+    if (auto* epoch = current_epoch()) epoch->state = state;
+  }
+  void fail_epoch(std::string failure) {
+    set_epoch_state(EpochState::Failed);
+    if (auto* epoch = current_epoch()) epoch->failure = std::move(failure);
+  }
+  DispatcherState dispatcher_state() const {
+    const auto* epoch = current_epoch();
+    if (!epoch) return DispatcherState::Inactive;
+    switch (epoch->state) {
+      case EpochState::Starting: return DispatcherState::Starting;
+      case EpochState::Active: return DispatcherState::Active;
+      case EpochState::Draining: return DispatcherState::Draining;
+      case EpochState::Retired: return DispatcherState::Stopped;
+      case EpochState::Failed: return DispatcherState::Failed;
+    }
+    return DispatcherState::Failed;
+  }
 
   void observe_persistent() {
     if (!host_ring) return;
@@ -174,6 +222,7 @@ struct Runtime::Impl {
         record.status = SubmissionState::Completed;
         release_references(record);
         ++commands_completed;
+        if (auto* epoch = find_epoch(record.epoch_generation)) ++epoch->commands_completed;
       }
     }
     queue.erase(std::remove_if(queue.begin(), queue.end(), [&](std::size_t index) {
@@ -183,31 +232,74 @@ struct Runtime::Impl {
   }
 
   void require_memory_ops_available() const {
-    if (dispatcher_state == DispatcherState::Starting || dispatcher_state == DispatcherState::Active ||
-        dispatcher_state == DispatcherState::Draining || dispatcher_state == DispatcherState::Failed)
+    const auto state = dispatcher_state();
+    if (state == DispatcherState::Starting || state == DispatcherState::Active ||
+        state == DispatcherState::Draining || state == DispatcherState::Failed)
       throw std::logic_error("Memory operations require the persistent dispatcher to be stopped");
+  }
+
+  void require_transfers_confirmed() const {
+    if (transfer_unconfirmed)
+      throw std::logic_error("A prior CUDA buffer transfer has unconfirmed completion; synchronize or shut down to recover");
+  }
+
+  void recover_or_drain_dispatcher() {
+    if (!host_ring) {
+      if (dispatcher_state() == DispatcherState::Failed) set_epoch_state(EpochState::Retired);
+      return;
+    }
+    if (!current_epoch() || current_epoch()->generation != ring_epoch_generation)
+      throw std::logic_error("Persistent ring is not owned by the current epoch");
+    if (dispatcher_state() == DispatcherState::Failed) {
+      // Failed can originate in wait(), before any drain request was published.
+      system_store(host_ring->stop, 1);
+#ifdef CUDMGKRNL_TESTING
+      if (testing::consume(testing::Fault::RecoverySync))
+        throw std::runtime_error("Injected recovery synchronization failure; kernel exit unconfirmed");
+#endif
+      const auto sync = cudaStreamSynchronize(stream);
+      if (sync != cudaSuccess)
+        throw cuda_failure("Persistent dispatcher recovery synchronization (kernel exit unconfirmed)", sync);
+      observe_persistent();
+      if (system_load(host_ring->kernel_state) != 2) {
+        const auto published = system_load(host_ring->published);
+        const auto completed = system_load(host_ring->completed);
+        if (published != completed || !queue.empty())
+          throw std::runtime_error("Dispatcher stream retired without settling published commands");
+        check_cuda("Persistent command ring release", cudaFreeHost(host_ring));
+        host_ring = nullptr;
+        device_ring = nullptr;
+        ring_epoch_generation = 0;
+        set_epoch_state(EpochState::Retired);
+        return;
+      }
+    }
+    drain_dispatcher();
   }
 
   void drain_dispatcher() {
     if (!host_ring) {
-      if (dispatcher_state == DispatcherState::Active || dispatcher_state == DispatcherState::Starting ||
-          dispatcher_state == DispatcherState::Draining)
+      const auto state = dispatcher_state();
+      if (state == DispatcherState::Active || state == DispatcherState::Starting ||
+          state == DispatcherState::Draining)
         throw std::logic_error("Persistent dispatcher state has no command ring");
       return;
     }
-    dispatcher_state = DispatcherState::Draining;
-#ifdef MEGAKERNEL_TESTING
+    if (!current_epoch() || current_epoch()->generation != ring_epoch_generation)
+      throw std::logic_error("Persistent ring is not owned by the current epoch");
+    if (dispatcher_state() == DispatcherState::Active) set_epoch_state(EpochState::Draining);
+#ifdef CUDMGKRNL_TESTING
     testing::checkpoint(testing::Point::DrainLocked);
 #endif
     system_store(host_ring->stop, 1);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
     testing::checkpoint(testing::Point::DrainStopPublished);
     if (testing::consume(testing::Fault::DrainTimeout)) {
-      dispatcher_state = DispatcherState::Failed;
+      fail_epoch("Injected drain timeout; GPU resources retained");
       throw std::runtime_error("Injected drain timeout; GPU resources retained");
     }
     if (testing::consume(testing::Fault::DrainQuery)) {
-      dispatcher_state = DispatcherState::Failed;
+      fail_epoch("Injected stream query failure during drain; kernel exit unconfirmed");
       throw std::runtime_error("Injected stream query failure during drain; kernel exit unconfirmed");
     }
 #endif
@@ -215,37 +307,42 @@ struct Runtime::Impl {
     while (system_load(host_ring->kernel_state) != 2) {
       const auto query = cudaStreamQuery(stream);
       if (query != cudaSuccess && query != cudaErrorNotReady) {
-        dispatcher_state = DispatcherState::Failed;
+        fail_epoch(cudaGetErrorString(query));
         throw cuda_failure("Persistent dispatcher stream query (kernel exit unconfirmed)", query);
       }
       if (std::chrono::steady_clock::now() >= deadline) {
-        dispatcher_state = DispatcherState::Failed;
+        fail_epoch("Timed out waiting for cooperative dispatcher drain; GPU resources retained");
         throw std::runtime_error("Timed out waiting for cooperative dispatcher drain; GPU resources retained");
       }
       std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
     const auto sync = cudaStreamSynchronize(stream);
     if (sync != cudaSuccess) {
-      dispatcher_state = DispatcherState::Failed;
+      fail_epoch(cudaGetErrorString(sync));
       throw cuda_failure("Persistent dispatcher stream synchronization (kernel exit unconfirmed)", sync);
     }
     observe_persistent();
     const auto published = system_load(host_ring->published);
     const auto completed = system_load(host_ring->completed);
     if (published != completed) {
-      dispatcher_state = DispatcherState::Failed;
+      fail_epoch("Persistent dispatcher exited with unsettled commands");
       throw std::runtime_error("Persistent dispatcher exited with unsettled commands (published=" +
                                std::to_string(published) + ", completed=" +
                                std::to_string(completed) + ")");
     }
     if (queue.size() != 0) {
-      dispatcher_state = DispatcherState::Failed;
+      fail_epoch("Persistent dispatcher drain left outstanding submissions");
       throw std::runtime_error("Persistent dispatcher drain left outstanding submissions");
     }
-    check_cuda("Persistent command ring release", cudaFreeHost(host_ring));
+    const auto release = cudaFreeHost(host_ring);
+    if (release != cudaSuccess) {
+      fail_epoch(cudaGetErrorString(release));
+      throw cuda_failure("Persistent command ring release", release);
+    }
     host_ring = nullptr;
     device_ring = nullptr;
-    dispatcher_state = DispatcherState::Stopped;
+    ring_epoch_generation = 0;
+    set_epoch_state(EpochState::Retired);
   }
 };
 
@@ -364,6 +461,7 @@ void Runtime::synchronize() {
     impl_->fail_executing(cudaGetErrorString(completion));
     throw cuda_failure("CUDA stream synchronization", completion);
   }
+  impl_->transfer_unconfirmed = false;
   impl_->reap_retired();
   const auto submission_failure = impl_->settle_submissions();
   if (!submission_failure.empty()) throw std::runtime_error(submission_failure);
@@ -373,6 +471,7 @@ BufferHandle Runtime::allocate(std::size_t bytes) {
   std::lock_guard lock(impl_->mutex);
   if (!impl_->admitted || !impl_->pool) throw std::logic_error("Allocation requires Running state and an arena");
   impl_->require_memory_ops_available();
+  impl_->require_transfers_confirmed();
   if (bytes == 0) throw std::invalid_argument("Zero-byte allocations are not supported");
   if (bytes > std::numeric_limits<std::size_t>::max() - impl_->logical_bytes)
     throw std::overflow_error("Arena logical allocation accounting overflow");
@@ -401,6 +500,7 @@ void Runtime::release(BufferHandle handle) {
   std::lock_guard lock(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Release requires Running state");
   impl_->require_memory_ops_available();
+  impl_->require_transfers_confirmed();
   if (!handle.valid()) throw std::invalid_argument("Invalid buffer handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Buffer belongs to another runtime");
   if (handle.slot_ >= impl_->slots.size()) throw std::out_of_range("Unknown buffer slot");
@@ -421,6 +521,7 @@ void Runtime::upload(BufferHandle handle, const void* source, std::size_t bytes)
   std::lock_guard lock(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Upload requires Running state");
   impl_->require_memory_ops_available();
+  impl_->require_transfers_confirmed();
   if (!handle.valid()) throw std::invalid_argument("Invalid buffer handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Buffer belongs to another runtime");
   if (handle.slot_ >= impl_->slots.size()) throw std::out_of_range("Unknown buffer slot");
@@ -433,13 +534,24 @@ void Runtime::upload(BufferHandle handle, const void* source, std::size_t bytes)
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
   check_cuda("CUDA stream drain before upload", cudaStreamSynchronize(impl_->stream));
   impl_->reap_retired();
-  check_cuda("CUDA upload", cudaMemcpy(slot.allocation.data(), source, bytes, cudaMemcpyHostToDevice));
+  check_cuda("CUDA upload enqueue", cudaMemcpyAsync(slot.allocation.data(), source, bytes,
+                                                      cudaMemcpyHostToDevice, impl_->stream));
+  impl_->transfer_unconfirmed = true;
+#ifdef CUDMGKRNL_TESTING
+  if (testing::consume(testing::Fault::TransferSync))
+    throw std::runtime_error("Injected upload completion unconfirmed; buffer use remains blocked");
+#endif
+  const auto completion = cudaStreamSynchronize(impl_->stream);
+  if (completion != cudaSuccess)
+    throw cuda_failure("CUDA upload completion (buffer use remains blocked)", completion);
+  impl_->transfer_unconfirmed = false;
 }
 
 void Runtime::download(BufferHandle handle, void* destination, std::size_t bytes) {
   std::lock_guard lock(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Download requires Running state");
   impl_->require_memory_ops_available();
+  impl_->require_transfers_confirmed();
   if (!handle.valid()) throw std::invalid_argument("Invalid buffer handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Buffer belongs to another runtime");
   if (handle.slot_ >= impl_->slots.size()) throw std::out_of_range("Unknown buffer slot");
@@ -452,21 +564,51 @@ void Runtime::download(BufferHandle handle, void* destination, std::size_t bytes
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
   check_cuda("CUDA stream drain before download", cudaStreamSynchronize(impl_->stream));
   impl_->reap_retired();
-  check_cuda("CUDA download", cudaMemcpy(destination, slot.allocation.data(), bytes, cudaMemcpyDeviceToHost));
+  check_cuda("CUDA download enqueue", cudaMemcpyAsync(destination, slot.allocation.data(), bytes,
+                                                        cudaMemcpyDeviceToHost, impl_->stream));
+  impl_->transfer_unconfirmed = true;
+  const auto completion = cudaStreamSynchronize(impl_->stream);
+  if (completion != cudaSuccess)
+    throw cuda_failure("CUDA download completion (buffer use remains blocked)", completion);
+  impl_->transfer_unconfirmed = false;
 }
 
 SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
+  return submit_impl(workload, nullptr);
+}
+
+SubmissionHandle Runtime::submit(EpochHandle epoch, const WorkloadDescriptor& workload) {
+  return submit_impl(workload, &epoch);
+}
+
+SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
+                                      const EpochHandle* required_epoch) {
   const auto required_bytes = validate_workload_shape(workload);
   auto lock = lock_runtime_mutex(impl_->mutex);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::SubmitLocked);
 #endif
   if (!impl_->admitted) throw std::logic_error("Workload submission requires Running state");
-  if (impl_->dispatcher_state == DispatcherState::Starting ||
-      impl_->dispatcher_state == DispatcherState::Draining ||
-      impl_->dispatcher_state == DispatcherState::Failed)
+  impl_->require_transfers_confirmed();
+  if (required_epoch) {
+    if (!required_epoch->valid()) throw std::invalid_argument("Invalid epoch handle");
+    if (required_epoch->owner_ != impl_->identity)
+      throw std::invalid_argument("Epoch belongs to another runtime");
+    const auto* epoch = impl_->find_epoch(required_epoch->generation_);
+    if (!epoch) throw std::logic_error("Stale or expired epoch handle");
+    if (epoch != impl_->current_epoch() || epoch->state != EpochState::Active)
+      throw std::logic_error("Epoch is not the active submission authority");
+  }
+  const auto dispatcher_state = impl_->dispatcher_state();
+  if (!required_epoch && (dispatcher_state == DispatcherState::Starting ||
+      dispatcher_state == DispatcherState::Draining || dispatcher_state == DispatcherState::Failed))
     throw std::logic_error("Persistent dispatcher is not accepting submissions");
-  const bool persistent = impl_->dispatcher_state == DispatcherState::Active;
+  if (required_epoch && dispatcher_state != DispatcherState::Active)
+    throw std::logic_error("Epoch is not Active");
+  const bool persistent = dispatcher_state == DispatcherState::Active;
+  const auto epoch_generation = persistent ? impl_->current_epoch()->generation : 0;
+  if (persistent && epoch_generation != impl_->ring_epoch_generation)
+    throw std::logic_error("Active epoch does not own the persistent command ring");
   if (impl_->queue.size() >= impl_->config.submission_capacity)
     throw std::length_error("Workload submission queue is full");
   if (persistent && system_load(impl_->host_ring->published) ==
@@ -524,6 +666,7 @@ SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
   record.references = {workload.input_a, workload.input_b, workload.output};
   record.error.clear();
   record.persistent = persistent;
+  record.epoch_generation = epoch_generation;
   record.persistent_ticket = 0;
   ++input_a.in_flight;
   ++input_b.in_flight;
@@ -545,6 +688,7 @@ SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
     record.persistent_ticket = ticket;
     system_store(impl_->host_ring->published, ticket);
     ++impl_->commands_published;
+    ++impl_->current_epoch()->commands_admitted;
   } else {
     detail::launch_add_kernel(impl_->stream, static_cast<const float*>(a.allocation.data()),
                               static_cast<const float*>(b.allocation.data()),
@@ -555,7 +699,8 @@ SubmissionHandle Runtime::submit(const WorkloadDescriptor& workload) {
       record.error = cudaGetErrorString(launch_error);
     }
   }
-  return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation, impl_->identity);
+  return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
+                          impl_->identity, epoch_generation);
 }
 
 SubmissionState Runtime::status(SubmissionHandle handle) const {
@@ -565,26 +710,28 @@ SubmissionState Runtime::status(SubmissionHandle handle) const {
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
   if (handle.slot_ >= impl_->submissions.size()) throw std::out_of_range("Unknown submission slot");
   const auto& record = impl_->submissions[handle.slot_];
-  if (!record.initialized || record.generation != handle.generation_)
+  if (!record.initialized || record.generation != handle.generation_ ||
+      record.epoch_generation != handle.epoch_generation_)
     throw std::logic_error("Stale submission handle");
   return record.status;
 }
 
 void Runtime::wait(SubmissionHandle handle) {
   auto lock = lock_runtime_mutex(impl_->mutex);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::WaitLocked);
 #endif
   if (!handle.valid()) throw std::invalid_argument("Invalid submission handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
   if (handle.slot_ >= impl_->submissions.size()) throw std::out_of_range("Unknown submission slot");
   auto& requested = impl_->submissions[handle.slot_];
-  if (!requested.initialized || requested.generation != handle.generation_)
+  if (!requested.initialized || requested.generation != handle.generation_ ||
+      requested.epoch_generation != handle.epoch_generation_)
     throw std::logic_error("Stale submission handle");
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
   if (requested.persistent && requested.status == SubmissionState::Executing &&
       testing::consume(testing::Fault::WaitQuery)) {
-    impl_->dispatcher_state = DispatcherState::Failed;
+    impl_->fail_epoch("Injected stream query failure during wait; completion unconfirmed");
     throw std::runtime_error("Injected stream query failure during wait; completion unconfirmed");
   }
 #endif
@@ -604,7 +751,7 @@ void Runtime::wait(SubmissionHandle handle) {
       if (requested.status != SubmissionState::Executing) break;
       const auto query = cudaStreamQuery(impl_->stream);
       if (query != cudaSuccess && query != cudaErrorNotReady) {
-        impl_->dispatcher_state = DispatcherState::Failed;
+        impl_->fail_epoch(cudaGetErrorString(query));
         throw cuda_failure("Persistent workload stream query (completion unconfirmed)", query);
       }
       if (std::chrono::steady_clock::now() >= deadline)
@@ -621,38 +768,46 @@ void Runtime::wait(SubmissionHandle handle) {
     impl_->fail_executing(cudaGetErrorString(completion));
     throw cuda_failure("CUDA workload completion", completion);
   }
+  impl_->transfer_unconfirmed = false;
   const auto failed = impl_->settle_submissions();
   if (requested.status == SubmissionState::Failed) throw std::runtime_error(requested.error);
   if (!failed.empty()) throw std::runtime_error(failed);
 }
 
-void Runtime::activate_persistent_dispatcher() {
-  std::lock_guard lock(impl_->mutex);
+EpochHandle Runtime::begin_epoch() {
+  auto lock = lock_runtime_mutex(impl_->mutex);
   if (!impl_->admitted || !impl_->stream)
-    throw std::logic_error("Persistent dispatcher activation requires Running state");
-  if (impl_->host_ring || impl_->dispatcher_state == DispatcherState::Active ||
-      impl_->dispatcher_state == DispatcherState::Starting ||
-      impl_->dispatcher_state == DispatcherState::Draining ||
-      impl_->dispatcher_state == DispatcherState::Failed)
-    throw std::logic_error("Persistent dispatcher is already active or awaiting cleanup");
+    throw std::logic_error("Epoch creation requires Running state");
+  impl_->require_transfers_confirmed();
+  if (impl_->host_ring || (impl_->current_epoch() &&
+                           impl_->current_epoch()->state != EpochState::Retired))
+    throw std::logic_error("Previous epoch is active or requires explicit recovery and retirement");
   if (!impl_->queue.empty())
-    throw std::logic_error("Persistent dispatcher activation requires all submissions to be settled");
-  check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
-  int mapping_supported = 0;
-  check_cuda("Mapped host memory capability query",
-             cudaDeviceGetAttribute(&mapping_supported, cudaDevAttrCanMapHostMemory,
-                                   impl_->config.device_id));
-  if (!mapping_supported)
-    throw std::runtime_error("Persistent dispatcher requires mapped host memory support");
-  check_cuda("CUDA stream drain before dispatcher activation", cudaStreamSynchronize(impl_->stream));
-  const auto failure = impl_->settle_submissions();
-  if (!failure.empty()) throw std::runtime_error(failure);
-
-  impl_->dispatcher_state = DispatcherState::Starting;
+    throw std::logic_error("Epoch creation requires all submissions to be settled");
+  if (impl_->epoch_ids_exhausted)
+    throw std::overflow_error("Epoch identity space exhausted");
+  const auto generation = impl_->next_epoch_generation;
+  if (generation == std::numeric_limits<std::uint64_t>::max()) impl_->epoch_ids_exhausted = true;
+  else ++impl_->next_epoch_generation;
+  if (impl_->epochs.size() == kEpochHistoryCapacity) impl_->epochs.erase(impl_->epochs.begin());
+  impl_->epochs.push_back({generation, EpochState::Starting, 0, 0, {}});
+#ifdef CUDMGKRNL_TESTING
+  testing::checkpoint(testing::Point::BeginReserved);
+#endif
   void* host_memory = nullptr;
   bool launch_attempted = false;
   try {
-#ifdef MEGAKERNEL_TESTING
+    check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+    int mapping_supported = 0;
+    check_cuda("Mapped host memory capability query",
+               cudaDeviceGetAttribute(&mapping_supported, cudaDevAttrCanMapHostMemory,
+                                     impl_->config.device_id));
+    if (!mapping_supported)
+      throw std::runtime_error("Persistent dispatcher requires mapped host memory support");
+    check_cuda("CUDA stream drain before dispatcher activation", cudaStreamSynchronize(impl_->stream));
+    const auto failure = impl_->settle_submissions();
+    if (!failure.empty()) throw std::runtime_error(failure);
+#ifdef CUDMGKRNL_TESTING
     if (testing::consume(testing::Fault::HostAlloc))
       throw std::runtime_error("Injected mapped host allocation failure");
 #endif
@@ -660,20 +815,21 @@ void Runtime::activate_persistent_dispatcher() {
         &host_memory, sizeof(detail::PersistentCommandRing), cudaHostAllocMapped | cudaHostAllocPortable));
     impl_->host_ring = new (host_memory) detail::PersistentCommandRing{};
     impl_->host_ring->capacity = static_cast<std::uint32_t>(impl_->config.submission_capacity);
+    impl_->ring_epoch_generation = generation;
     void* device_memory = nullptr;
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
     if (testing::consume(testing::Fault::DeviceMap))
       throw std::runtime_error("Injected mapped device pointer failure");
 #endif
     check_cuda("Persistent command ring device mapping", cudaHostGetDevicePointer(
         &device_memory, host_memory, 0));
     impl_->device_ring = static_cast<detail::PersistentCommandRing*>(device_memory);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
     if (testing::consume(testing::Fault::HoldExitOnLaunch))
       system_store(impl_->host_ring->test_hold_exit, 1);
 #endif
     launch_attempted = true;
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
     if (testing::consume(testing::Fault::LaunchBeforeExecution))
       throw std::runtime_error("Injected launch rejection before kernel execution");
 #endif
@@ -682,7 +838,7 @@ void Runtime::activate_persistent_dispatcher() {
     ++impl_->kernel_launch_count;
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
     if (testing::consume(testing::Fault::StartupTimeout))
       throw std::runtime_error("Injected startup confirmation timeout; GPU resources retained");
     if (testing::consume(testing::Fault::StartupQuery))
@@ -696,9 +852,9 @@ void Runtime::activate_persistent_dispatcher() {
         throw std::runtime_error("Timed out waiting for persistent dispatcher startup");
       std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
-    impl_->dispatcher_state = DispatcherState::Active;
-  } catch (...) {
-    impl_->dispatcher_state = DispatcherState::Failed;
+    impl_->set_epoch_state(EpochState::Active);
+  } catch (const std::exception& error) {
+    impl_->fail_epoch(error.what());
     if (launch_attempted) {
       // A timeout or launch error is not proof the device stopped using this mapping.
       if (impl_->host_ring) system_store(impl_->host_ring->stop, 1);
@@ -707,60 +863,88 @@ void Runtime::activate_persistent_dispatcher() {
         const auto freed = cudaFreeHost(impl_->host_ring);
         if (freed == cudaSuccess) impl_->host_ring = nullptr;
       }
+      if (!impl_->host_ring) {
+        impl_->device_ring = nullptr;
+        impl_->ring_epoch_generation = 0;
+      }
+    }
+    throw;
+  } catch (...) {
+    impl_->fail_epoch("Non-standard exception during epoch startup");
+    if (launch_attempted && impl_->host_ring) system_store(impl_->host_ring->stop, 1);
+    else if (impl_->host_ring && cudaFreeHost(impl_->host_ring) == cudaSuccess) {
+      impl_->host_ring = nullptr;
       impl_->device_ring = nullptr;
-      if (!impl_->host_ring) impl_->dispatcher_state = DispatcherState::Stopped;
+      impl_->ring_epoch_generation = 0;
     }
     throw;
   }
+  return EpochHandle(generation, impl_->identity);
+}
+
+void Runtime::activate_persistent_dispatcher() { (void)begin_epoch(); }
+
+EpochHandle Runtime::current_epoch() const {
+  std::lock_guard lock(impl_->mutex);
+  const auto* epoch = impl_->current_epoch();
+  return epoch ? EpochHandle(epoch->generation, impl_->identity) : EpochHandle{};
+}
+
+EpochStatus Runtime::epoch_status(EpochHandle handle) const {
+  std::lock_guard lock(impl_->mutex);
+  if (!handle.valid()) throw std::invalid_argument("Invalid epoch handle");
+  if (handle.owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
+  const auto* epoch = impl_->find_epoch(handle.generation_);
+  if (!epoch) throw std::logic_error("Stale or expired epoch handle");
+  EpochStatus result{};
+  result.handle = handle;
+  result.state = epoch->state;
+  result.commands_admitted = epoch->commands_admitted;
+  result.commands_completed = epoch->commands_completed;
+  result.failure = epoch->failure;
+  for (const auto index : impl_->queue) {
+    const auto& record = impl_->submissions[index];
+    if (record.epoch_generation == handle.generation_ && record.references_held)
+      ++result.commands_outstanding;
+  }
+  return result;
+}
+
+void Runtime::drain_epoch(EpochHandle handle) {
+  auto lock = lock_runtime_mutex(impl_->mutex);
+  if (!handle.valid()) throw std::invalid_argument("Invalid epoch handle");
+  if (handle.owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
+  auto* epoch = impl_->find_epoch(handle.generation_);
+  if (!epoch) throw std::logic_error("Stale or expired epoch handle");
+  if (epoch->state == EpochState::Retired) return;
+  if (epoch != impl_->current_epoch())
+    throw std::logic_error("Only the current epoch can be recovered or drained");
+  if (!impl_->stream) throw std::logic_error("Persistent dispatcher has no runtime stream");
+  check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+#ifdef CUDMGKRNL_TESTING
+  testing::checkpoint(testing::Point::DrainLocked);
+#endif
+  impl_->recover_or_drain_dispatcher();
 }
 
 void Runtime::drain_persistent_dispatcher() {
   auto lock = lock_runtime_mutex(impl_->mutex);
-  if (impl_->dispatcher_state == DispatcherState::Inactive ||
-      impl_->dispatcher_state == DispatcherState::Stopped)
-    return;
+  const auto* epoch = impl_->current_epoch();
+  if (!epoch || epoch->state == EpochState::Retired) return;
   if (!impl_->stream) throw std::logic_error("Persistent dispatcher has no runtime stream");
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::DrainLocked);
 #endif
-  // A previous timeout/query error is not evidence that the kernel stopped.
-  // Synchronization is the recovery proof; only then may drain inspect and free the ring.
-  if (impl_->dispatcher_state == DispatcherState::Failed && impl_->host_ring) {
-    // Failed may originate from a waiter query error while the kernel is still
-    // waiting for commands. Close it cooperatively before waiting for stream exit.
-    system_store(impl_->host_ring->stop, 1);
-#ifdef MEGAKERNEL_TESTING
-    if (testing::consume(testing::Fault::RecoverySync))
-      throw std::runtime_error("Injected recovery synchronization failure; kernel exit unconfirmed");
-#endif
-    const auto sync = cudaStreamSynchronize(impl_->stream);
-    if (sync != cudaSuccess)
-      throw cuda_failure("Persistent dispatcher recovery synchronization (kernel exit unconfirmed)", sync);
-    impl_->observe_persistent();
-    if (system_load(impl_->host_ring->kernel_state) != 2) {
-      // A rejected launch can leave state zero; a successful stream sync proves no work remains.
-      const auto published = system_load(impl_->host_ring->published);
-      const auto completed = system_load(impl_->host_ring->completed);
-      if (published != completed || !impl_->queue.empty()) {
-        impl_->dispatcher_state = DispatcherState::Failed;
-        throw std::runtime_error("Dispatcher stream retired without settling published commands");
-      }
-      check_cuda("Persistent command ring release", cudaFreeHost(impl_->host_ring));
-      impl_->host_ring = nullptr;
-      impl_->device_ring = nullptr;
-      impl_->dispatcher_state = DispatcherState::Stopped;
-      return;
-    }
-  }
-  impl_->drain_dispatcher();
+  impl_->recover_or_drain_dispatcher();
 }
 
 DispatcherStats Runtime::dispatcher_stats() const {
   std::lock_guard lock(impl_->mutex);
   const_cast<Impl*>(impl_)->observe_persistent();
   DispatcherStats result{};
-  result.state = impl_->dispatcher_state;
+  result.state = impl_->dispatcher_state();
+  if (const auto* epoch = impl_->current_epoch()) result.epoch_generation = epoch->generation;
   result.commands_published = impl_->commands_published;
   result.commands_completed = impl_->commands_completed;
   result.kernel_launch_count = impl_->kernel_launch_count;
@@ -775,6 +959,7 @@ DispatcherStats Runtime::dispatcher_stats() const {
 ArenaStats Runtime::arena_stats() const {
   std::lock_guard lock(impl_->mutex);
   if (!impl_->admitted || !impl_->pool) throw std::logic_error("Arena statistics require Running state");
+  impl_->require_transfers_confirmed();
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
   ArenaStats result{};
   check_cuda("CUDA pool reserved current query", cudaMemPoolGetAttribute(impl_->pool, cudaMemPoolAttrReservedMemCurrent, &result.reserved_current_bytes));
@@ -801,35 +986,16 @@ void Runtime::shutdown() {
     return;
   }
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
-  if (impl_->host_ring) {
-    if (impl_->dispatcher_state == DispatcherState::Failed) {
-      system_store(impl_->host_ring->stop, 1);
-#ifdef MEGAKERNEL_TESTING
-      if (testing::consume(testing::Fault::RecoverySync))
-        throw std::runtime_error("Injected shutdown recovery synchronization failure; kernel exit unconfirmed");
-#endif
-      const auto recovery = cudaStreamSynchronize(impl_->stream);
-      if (recovery != cudaSuccess)
-        throw cuda_failure("Persistent dispatcher shutdown recovery (kernel exit unconfirmed)", recovery);
-      impl_->observe_persistent();
-      if (system_load(impl_->host_ring->kernel_state) != 2) {
-        const auto published = system_load(impl_->host_ring->published);
-        const auto completed = system_load(impl_->host_ring->completed);
-        if (published != completed || !impl_->queue.empty())
-          throw std::runtime_error("Dispatcher shutdown recovery found unsettled published commands");
-        check_cuda("Persistent command ring release", cudaFreeHost(impl_->host_ring));
-        impl_->host_ring = nullptr;
-        impl_->device_ring = nullptr;
-        impl_->dispatcher_state = DispatcherState::Stopped;
-      }
-    }
-    if (impl_->host_ring) impl_->drain_dispatcher();
-  }
+  const auto dispatcher_state = impl_->dispatcher_state();
+  if (impl_->host_ring || dispatcher_state == DispatcherState::Failed ||
+      dispatcher_state == DispatcherState::Active)
+    impl_->recover_or_drain_dispatcher();
   const auto completion = cudaStreamSynchronize(impl_->stream);
   if (completion != cudaSuccess) {
     impl_->fail_executing(cudaGetErrorString(completion));
     throw cuda_failure("CUDA stream drain", completion);
   }
+  impl_->transfer_unconfirmed = false;
   for (const auto index : impl_->queue) {
     auto& record = impl_->submissions[index];
     if (record.status == SubmissionState::Admitted) record.status = SubmissionState::Cancelled;
@@ -872,6 +1038,7 @@ void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHan
   if (!runtime.impl_->admitted || !runtime.impl_->stream)
     throw std::logic_error("Runtime probe requires Running state");
   runtime.impl_->require_memory_ops_available();
+  runtime.impl_->require_transfers_confirmed();
   auto find = [&](std::uint32_t index, std::uint32_t generation, std::uint64_t owner)
       -> Runtime::Impl::Slot& {
     if (owner != runtime.impl_->identity) throw std::invalid_argument("Buffer belongs to another runtime");
@@ -891,7 +1058,7 @@ void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHan
                       static_cast<float*>(out.allocation.data()), count);
   check_cuda("Runtime probe kernel launch", cudaGetLastError());
 }
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
 namespace testing {
 void hold_kernel_exit(Runtime& runtime) {
   auto* ring = runtime.impl_->host_ring;
@@ -935,7 +1102,19 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
   }
   return ring != nullptr;
 }
+void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (generation == 0) throw std::invalid_argument("Epoch generation zero is reserved");
+  if (runtime.impl_->host_ring || (runtime.impl_->current_epoch() &&
+      runtime.impl_->current_epoch()->state != EpochState::Retired))
+    throw std::logic_error("Epoch generation can only be adjusted without a live epoch");
+  if (runtime.impl_->current_epoch() &&
+      generation <= runtime.impl_->current_epoch()->generation)
+    throw std::logic_error("Epoch generation override must not reuse an identity");
+  runtime.impl_->next_epoch_generation = generation;
+  runtime.impl_->epoch_ids_exhausted = false;
+}
 }  // namespace testing
 #endif
 }  // namespace detail
-}  // namespace megakernel
+}  // namespace cudmgkrnl

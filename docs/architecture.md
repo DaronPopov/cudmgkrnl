@@ -1,8 +1,8 @@
-# cumgkrl architecture
+# cudmgkrnl architecture
 
-`cumgkrl` is an experimental C++20/CUDA runtime organized around Existence Before Use (EBU).
+`cudmgkrnl` is an experimental C++20/CUDA runtime organized around Existence Before Use (EBU).
 Implemented behavior is distinguished from future intent below. The public C++ API retains the
-`megakernel` include directory and namespace for compatibility with the implementation.
+`cudmgkrnl` include directory and namespace for compatibility with the implementation.
 
 ## Existence Before Use (EBU)
 
@@ -45,9 +45,9 @@ are invalid.
 The registry tracks each live allocation, size, device, generation, and lifecycle status. Allocation
 existence means the allocation was created and registered. Runtime admission is separate: memory,
 transfer, dispatch, and release operations require the owning runtime to be Running, and persistent
-mode adds the restrictions described below. Current authorization is scoped to that runtime;
-epoch-specific authority is future work. Handles are checked for runtime identity, slot, generation,
-and live status before use.
+mode adds the epoch admission restrictions described below. Current authorization is scoped to
+that runtime. Handles are checked for runtime identity, slot, generation, and live status before
+use.
 
 Upload and download are synchronous host transfers when the dispatcher is inactive. Transfers
 reject null host addresses for nonzero byte counts and sizes larger than the allocation. The
@@ -93,35 +93,37 @@ Conservative drains can stall unrelated work on the runtime stream.
 
 The arena uses CUDA's allocator and reuse behavior directly. No free-list, buddy allocator, TLSF,
 or manual suballocation is implemented. The pool remains owned by the runtime and can outlive
-individual buffers, so it is suitable for future cross-epoch allocation lifetime. Multiple pools
-and epoch-specific admission remain planned.
+individual buffers, so the same allocation can remain live across sequential execution epochs.
+Multiple pools and cross-runtime allocation ownership remain planned.
 
 ### Future design requirements
 
-Physical ownership and execution authority will remain separate: an owner may retain an allocation
-while one epoch has temporary authority to use it. Allocation identity and epoch admission identity
-remain separate. Epoch transitions need to revoke
-new submissions and drain or fence outstanding asynchronous operations before transferring
-authority. Host admission alone cannot preempt device code already running, and C++ types cannot
-enforce access once arbitrary CUDA device code has been launched. The current registry is specific
-to one runtime and does not implement ownership transfer or epoch-specific authorization.
+Physical ownership and execution authority remain separate: the runtime retains allocations
+while one active epoch at a time has authority to submit persistent work against them. Allocation
+identity and epoch admission identity are separate. The epoch controller revokes new submissions
+and confirms cooperative drain before retiring authority. Host admission alone cannot preempt device
+code already running, and C++ types cannot enforce access once arbitrary CUDA device code has been
+launched. The registry remains specific to one runtime and does not implement cross-runtime
+ownership transfer.
 
-The current pool and its buffers share the runtime lifetime. Retaining or transferring arena
-ownership across runtime or epoch boundaries remains planned.
+The current pool and its buffers share the runtime lifetime. Buffers can outlive multiple epochs
+within that runtime; transferring arena ownership across runtime boundaries remains planned.
 
 ## Long-term execution architecture (future work)
 
 - One specialized megakernel execution regime is active at a time.
-- The host manages transitions between execution epochs.
+- The host manages transitions between execution regimes; sequential epoch replacement within the
+  persistent AddFloat regime is implemented.
 - Workload and memory ownership are explicit.
 - C++ implements runtime orchestration; CUDA C++ implements device execution.
-- Each execution epoch has a cooperative termination path.
+- Each persistent epoch has a cooperative termination path and confirmed retirement.
 - Correctness and resource safety come before performance optimization.
 
 PASS 01 implements the runtime-owned stream lifecycle. PASS 02 adds generation-checked handles and
 runtime-owned buffers. PASS 03 backs those buffers with one CUDA memory pool, logical budget
 accounting, pool statistics, and stream-ordered retirement. PASS 05 adds an optional persistent
-AddFloat dispatcher; execution epochs and switching between regimes remain future work.
+AddFloat dispatcher. PASS 07 adds sequential epoch identity and authority over that dispatcher;
+switching between execution regimes remains future work.
 
 ### Implemented in PASS 04: bounded workload admission
 
@@ -216,7 +218,7 @@ Ordinary per-workload CUDA launches remain available when the persistent dispatc
 The persistent regime is a single-CTA AddFloat command processor, not an unbounded kernel, a
 general GPU scheduler, or epoch switching. Its fixed ring and single block trade throughput and
 multi-operation flexibility for a small verifiable first dispatcher. Custom suballocation, multiple
-pools, multi-CTA scheduling, and epoch-specific admission remain future work.
+pools, and multi-CTA scheduling remain future work.
 
 ### PASS 06 lifecycle clarification
 
@@ -261,10 +263,10 @@ but it does not deterministically control when the GPU executes a command.
 
 ### PASS 06B verification
 
-The checked-in test build adds a separate `cumgkrl_runtime_test` library with `MEGAKERNEL_TESTING`-only hooks for mapped ring allocation/mapping,
+The checked-in test build adds a separate `cudmgkrnl_runtime_test` library with `CUDMGKRNL_TESTING`-only hooks for mapped ring allocation/mapping,
 pre-execution launch rejection, startup confirmation faults, wait/drain query faults, timeout state
 transitions, recovery synchronization failure, and mutex-held host checkpoints. The hook source is
-not part of the production `cumgkrl_runtime` target or a `BUILD_TESTING=OFF` build. Injected recovery synchronization failure returns before
+not part of the production `cudmgkrnl_runtime` target or a `BUILD_TESTING=OFF` build. Injected recovery synchronization failure returns before
 calling CUDA and therefore cannot authorize cleanup. Injected launch rejection skips the launch call
 entirely. Injected startup/drain timeout and query faults after launch use a real persistent kernel;
 the tests request stop and only retry cleanup through real `cudaStreamSynchronize`.
@@ -308,10 +310,108 @@ for kernel launch/exit and pool work, not as a substitute for the mapped-memory 
 The Debug and Release suites physically exercised dispatcher startup, multiple FIFO commands,
 completion while active, queue rejection, buffer pinning, ring reuse, repeated status/wait,
 outstanding-work drain, repeated activation/drain, active shutdown/destruction, and numerical
-results. The separate `--stress-activation-drain 40` GPU mode passed and checks launch, publication,
-completion, and numerical counts across 40 full cycles. The lifecycle suite passed 10 consecutive
+results. The separate bounded epoch stress mode checks launch, publication, completion, and
+numerical counts across sequential cycles. The lifecycle suite passed 10 consecutive
 Release runs. Test-injected query/synchronization errors remain host-side simulations; actual CUDA driver
 error paths, actual kernel execution faults, and actual OS allocation failures were not induced.
 ThreadSanitizer was not run: the deterministic tests use CUDA Runtime objects and mapped GPU memory,
 which TSAN cannot validate as device-side synchronization. The test suite does not claim TSAN
 coverage of CUDA execution.
+
+### PASS 07: sequential EBU execution epochs
+
+An execution epoch is one bounded activation of the existing persistent AddFloat dispatcher. It is
+an execution authority, not an allocation owner: the runtime's single CUDA pool and its buffers
+survive epoch retirement. The runtime admits at most one current epoch. A successor can begin only
+after the prior epoch is `Retired` and its ring is gone.
+
+`begin_epoch()` reserves a runtime-local, monotonically increasing 64-bit generation before
+activation and returns an `EpochHandle` only after startup is confirmed. `current_epoch()` exposes
+the latest identity, including a failed startup, so callers can inspect and recover it after
+`begin_epoch()` throws. A handle carries the runtime owner identity and generation; foreign handles
+are rejected. Generation zero is invalid. The final generation may be used once, after which
+creation fails with overflow rather than wrapping. Retirement diagnostics retain a bounded history
+of 64 epochs; expired old handles fail lookup and can never authorize work.
+
+`EpochState` is the sole lifecycle authority. The legacy dispatcher state is derived from the latest
+epoch: `Starting`→`Starting`, `Active`→`Active`, `Draining`→`Draining`, `Retired`→`Stopped`, and
+`Failed`→`Failed`; before the first epoch it is `Inactive`. State transitions and handle checks are
+serialized by the existing runtime mutex. Startup failure keeps its reserved identity. Failure
+before launch can be explicitly retired without GPU synchronization because no launch was attempted;
+after a launch attempt, stop is published and the mapped ring remains until real stream
+synchronization confirms exit. A timeout remains Failed and cannot permit a successor.
+
+`submit(epoch, workload)` admits only if the handle belongs to this Runtime and identifies the
+current Active epoch. Existing `submit(workload)` remains compatible: it uses the active epoch's
+persistent ring while one is Active, rejects Starting/Draining/Failed, and uses the ordinary
+single-workload kernel path when no epoch is active. Each persistent submission record stores its
+epoch generation; its submission handle also captures that generation. Completion updates that
+epoch's local counters and the existing Runtime-cumulative dispatcher counters. Epoch retirement
+preserves completed submission handles under the existing bounded record reuse rules.
+
+`drain_epoch(handle)` is idempotent after retirement. It closes admission under the mutex, publishes
+stop, observes all published completions, confirms kernel exit using stream synchronization, settles
+submission records and buffer pins, frees the ring, and only then records Retired. If failure occurs,
+the epoch remains Failed with its diagnostic text and unresolved references. Recovery republishes
+stop before synchronizing, as required by PASS 06B. A failed recovery cannot retire the epoch or
+start its successor. Shutdown follows the same recovery path before reclaiming pool allocations.
+
+`activate_persistent_dispatcher()` and `drain_persistent_dispatcher()` are compatibility wrappers
+for `begin_epoch()` and the current epoch's drain. They do not create a second lifecycle authority.
+The epoch handle remains inspectable after retirement while it is in the bounded history. Epoch
+counters are local; dispatcher publication/completion and launch counters remain Runtime-cumulative.
+
+On the RTX 3070 with CUDA 13.4, PASS 07 GPU tests execute sequential epochs A and B with the same
+live buffer handles and verify FIFO numerics. They reject stale and foreign epoch authority without
+publication and exercise competing begin, begin-versus-drain, competing drains, failed
+startup/recovery, shutdown, and identity exhaustion. Fresh Debug and Release CTest each pass 3/3;
+the GPU lifecycle suite passed 10 consecutive Release runs, and bounded sequential-epoch stress
+passed 70 cycles, including eviction of the oldest status from the 64-entry history. The
+`BUILD_TESTING=OFF` production build succeeds without test hooks. The GPU test library uses the PASS
+06B-only fault and handshake hooks; production builds continue to exclude them.
+
+### PASS 08: first-class C++ E2E verification and measurement
+
+`cudmgkrnl_e2e` is a C++20 executable built only under `BUILD_TESTING` and linked to the production
+`cudmgkrnl_runtime` library. It uses only public Runtime operations for scenarios and does not link
+the test runtime or include the fault hooks. Existing host tests remain small API-shape checks;
+`cudmgkrnl_runtime_gpu_tests` retains the low-level CUDA fault/handshake work; the E2E target covers
+user-visible lifecycle, buffer, ordinary and persistent submission, epoch replacement, invalid
+operations, accounting, seeded state changes, and measurements. The fast `smoke` suite is registered
+in CTest. CUDA smoke, lifecycle, and E2E smoke targets share a CTest GPU resource lock and run serially.
+
+The scenario table is explicit in `tests/e2e/scenarios.cpp`; adding a scenario does not require a
+new testing dependency or runtime abstraction. `--list` is CUDA-independent. Smoke, correctness,
+integration, stress, soak, performance, targeted-scenario, JSON, and CSV commands and resource
+bounds are documented in [testing.md](testing.md). A seeded xorshift64* operation generator checks
+the public contract against a small independent model and reports seed, operation index, expected
+outcome, exception, epoch generation, model labels, and recent operation history. The CPU AddFloat
+oracle reports the first mismatch; it never validates output using another GPU operation.
+
+Unexpected scenario failures are fail-fast: after recording the failure, the runner does not start
+another GPU scenario in that process. This is conservative because a public CUDA error can leave
+device completion uncertain. Runtime cleanup remains governed by the PASS 06/07 retention rules;
+an external process timeout is recommended for long manual stress/soak runs. The public API has no
+ordinary queued-submission counter or public buffer/submission slot identity, so the harness does
+not claim either observation. Pool reserved bytes are reported only as observations; logical live
+bytes/count and public dispatcher/epoch counters are used for invariants.
+
+Performance reports use steady-clock host boundaries, warmup, raw samples, median, nearest-rank
+p95, minimum/maximum, and total timed duration. They distinguish submit-call latency from
+submit-to-completion and count effective AddFloat bytes as logical traffic, not measured DRAM
+traffic. No timing value is a correctness threshold. PASS 08's checked-in RTX 3070 baseline report
+is a reproducible local observation for its documented CUDA/driver/build configuration; it is not a
+cross-device performance guarantee. The current harness has no concurrent stress mode and no
+runtime-level cancellation of an in-progress CUDA call.
+
+The large CPU-oracle scenario exposed intermittent outputs where an operand was visible without the
+other operand's addition. Runtime uploads/downloads had used synchronous `cudaMemcpy` after draining
+the owned stream, while AddFloat ran on the runtime's nonblocking stream. The transfer was not
+explicitly enqueued in that stream's order. PASS 08 now enqueues both transfer directions with
+`cudaMemcpyAsync` on the owned stream and synchronizes that stream before returning. This makes
+upload→kernel and kernel→download ordering explicit while keeping the public methods synchronous.
+If stream synchronization fails, an internal `transfer_unconfirmed` guard blocks allocation,
+release, transfer, submission, epoch start, and arena-stat queries; `synchronize()` or `shutdown()`
+can retry confirmation before clearing the guard and reclaiming memory. The 1,048,576-element
+oracle passed ten consecutive runs with the stream-ordered path. This production correction was
+driven by the new E2E regression, not by a timing-only observation.

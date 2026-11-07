@@ -1,16 +1,17 @@
 #pragma once
 
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
 
-namespace megakernel { class Runtime; }
+namespace cudmgkrnl { class Runtime; }
 
-namespace megakernel::detail::testing {
+namespace cudmgkrnl::detail::testing {
 enum class Fault { HostAlloc, DeviceMap, LaunchBeforeExecution, StartupQuery, StartupTimeout,
-                   WaitQuery, DrainQuery, DrainTimeout, RecoverySync, HoldExitOnLaunch };
-enum class Point { WaitLocked, SubmitLocked, DrainLocked, DrainStopPublished };
+                   WaitQuery, DrainQuery, DrainTimeout, RecoverySync, HoldExitOnLaunch,
+                   TransferSync };
+enum class Point { WaitLocked, SubmitLocked, DrainLocked, DrainStopPublished, BeginReserved };
 
 class Gate {
  public:
@@ -37,5 +38,6 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
 void clear_mutex_contention();
 void note_mutex_contention();
 bool wait_for_mutex_contention(std::chrono::milliseconds timeout);
-}  // namespace megakernel::detail::testing
+void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation);
+}  // namespace cudmgkrnl::detail::testing
 #endif

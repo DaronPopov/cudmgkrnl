@@ -1,5 +1,7 @@
-add_test(NAME cumgkrl_smoke COMMAND cumgkrl_smoke)
-set_tests_properties(cumgkrl_smoke PROPERTIES SKIP_RETURN_CODE 77)
-add_test(NAME cumgkrl_runtime_host COMMAND cumgkrl_runtime_host_tests)
-add_test(NAME cumgkrl_runtime_gpu COMMAND cumgkrl_runtime_gpu_tests)
-set_tests_properties(cumgkrl_runtime_gpu PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME cudmgkrnl_smoke COMMAND cudmgkrnl_smoke)
+set_tests_properties(cudmgkrnl_smoke PROPERTIES
+  SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE)
+add_test(NAME cudmgkrnl_runtime_host COMMAND cudmgkrnl_runtime_host_tests)
+add_test(NAME cudmgkrnl_runtime_gpu COMMAND cudmgkrnl_runtime_gpu_tests)
+set_tests_properties(cudmgkrnl_runtime_gpu PROPERTIES
+  SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE)

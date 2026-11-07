@@ -1,11 +1,11 @@
-#include "megakernel/memory/device_allocation.hpp"
+#include "cudmgkrnl/memory/device_allocation.hpp"
 
 #include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-namespace megakernel::memory {
+namespace cudmgkrnl::memory {
 namespace {
 void check(const char* operation, cudaError_t error) {
   if (error != cudaSuccess)
@@ -79,4 +79,4 @@ void DeviceAllocation::complete_free() noexcept {
   device_id_ = -1;
   free_enqueued_ = false;
 }
-}  // namespace megakernel::memory
+}  // namespace cudmgkrnl::memory

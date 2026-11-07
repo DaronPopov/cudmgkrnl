@@ -4,11 +4,11 @@
 
 #include <cuda_runtime_api.h>
 
-namespace megakernel { class Runtime; class BufferHandle; }
-namespace megakernel::detail {
+namespace cudmgkrnl { class Runtime; class BufferHandle; }
+namespace cudmgkrnl::detail {
 void launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
 }
-namespace megakernel::memory {
+namespace cudmgkrnl::memory {
 
 // Runtime-only owner for one stream-ordered pool allocation.
 class DeviceAllocation {
@@ -27,9 +27,9 @@ class DeviceAllocation {
   void complete_free() noexcept;
 
  private:
-  friend class ::megakernel::Runtime;
-  friend void ::megakernel::detail::launch_runtime_buffer_probe(
-      ::megakernel::Runtime&, ::megakernel::BufferHandle, ::megakernel::BufferHandle, std::size_t);
+  friend class ::cudmgkrnl::Runtime;
+  friend void ::cudmgkrnl::detail::launch_runtime_buffer_probe(
+      ::cudmgkrnl::Runtime&, ::cudmgkrnl::BufferHandle, ::cudmgkrnl::BufferHandle, std::size_t);
   void allocate(int device_id, cudaMemPool_t pool, cudaStream_t stream, std::size_t bytes);
   [[nodiscard]] void* data() const noexcept { return pointer_; }
   int device_id_ = -1;
@@ -40,4 +40,4 @@ class DeviceAllocation {
   bool free_enqueued_ = false;
 };
 
-}  // namespace megakernel::memory
+}  // namespace cudmgkrnl::memory

@@ -1,12 +1,12 @@
 #include "runtime_test_hooks.hpp"
 
-namespace megakernel::detail::testing {
+namespace cudmgkrnl::detail::testing {
 namespace {
 std::mutex mutex;
 std::condition_variable contention_cv;
 unsigned contention_count = 0;
-bool armed[10]{};
-Gate* gates[4]{};
+bool armed[11]{};
+Gate* gates[5]{};
 }
 
 bool Gate::wait_until_reached(std::chrono::milliseconds timeout) {
@@ -60,4 +60,4 @@ bool wait_for_mutex_contention(std::chrono::milliseconds timeout) {
   std::unique_lock lock(mutex);
   return contention_cv.wait_for(lock, timeout, [] { return contention_count != 0; });
 }
-}  // namespace megakernel::detail::testing
+}  // namespace cudmgkrnl::detail::testing

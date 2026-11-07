@@ -1,12 +1,12 @@
 #pragma once
 
-#include "megakernel/runtime.hpp"
+#include "cudmgkrnl/runtime.hpp"
 
 #include <cstddef>
 
-namespace megakernel::detail {
+namespace cudmgkrnl::detail {
 
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count);
 
-}  // namespace megakernel::detail
+}  // namespace cudmgkrnl::detail

@@ -2,18 +2,19 @@
 
 #include <cstddef>
 #include <cstdint>
-#ifdef MEGAKERNEL_TESTING
+#include <string>
+#ifdef CUDMGKRNL_TESTING
 #include <chrono>
 #endif
 
-namespace megakernel {
+namespace cudmgkrnl {
 
 class Runtime;
 class BufferHandle;
 namespace detail {
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
 namespace testing {
 void hold_kernel_exit(Runtime& runtime);
 void release_kernel_exit(Runtime& runtime);
@@ -24,6 +25,7 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
 void clear_mutex_contention();
 void note_mutex_contention();
 bool wait_for_mutex_contention(std::chrono::milliseconds timeout);
+void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation);
 }
 #endif
 }
@@ -87,11 +89,38 @@ class SubmissionHandle {
  private:
   friend class Runtime;
   constexpr SubmissionHandle(std::uint32_t slot, std::uint32_t generation,
-                             std::uint64_t owner) noexcept
-      : slot_(slot), generation_(generation), owner_(owner) {}
+                             std::uint64_t owner, std::uint64_t epoch_generation = 0) noexcept
+      : slot_(slot), generation_(generation), owner_(owner), epoch_generation_(epoch_generation) {}
   std::uint32_t slot_ = 0;
   std::uint32_t generation_ = 0;
   std::uint64_t owner_ = 0;
+  std::uint64_t epoch_generation_ = 0;
+};
+
+class EpochHandle {
+ public:
+  constexpr EpochHandle() noexcept = default;
+  [[nodiscard]] constexpr bool valid() const noexcept { return generation_ != 0; }
+  [[nodiscard]] constexpr std::uint64_t generation() const noexcept { return generation_; }
+  friend constexpr bool operator==(EpochHandle, EpochHandle) noexcept = default;
+
+ private:
+  friend class Runtime;
+  constexpr EpochHandle(std::uint64_t generation, std::uint64_t owner) noexcept
+      : generation_(generation), owner_(owner) {}
+  std::uint64_t generation_ = 0;
+  std::uint64_t owner_ = 0;
+};
+
+enum class EpochState : std::uint8_t { Starting, Active, Draining, Retired, Failed };
+
+struct EpochStatus {
+  EpochHandle handle{};
+  EpochState state = EpochState::Failed;
+  std::uint64_t commands_admitted = 0;
+  std::uint64_t commands_completed = 0;
+  std::size_t commands_outstanding = 0;
+  std::string failure;
 };
 
 enum class SubmissionState : std::uint8_t {
@@ -107,6 +136,7 @@ enum class DispatcherState : std::uint8_t { Inactive, Starting, Active, Draining
 
 struct DispatcherStats {
   DispatcherState state = DispatcherState::Inactive;
+  std::uint64_t epoch_generation = 0;
   std::uint64_t commands_published = 0;
   std::uint64_t commands_completed = 0;
   std::uint64_t kernel_launch_count = 0;
@@ -134,6 +164,7 @@ class Runtime {
   void download(BufferHandle handle, void* destination, std::size_t bytes);
 
   [[nodiscard]] SubmissionHandle submit(const WorkloadDescriptor& workload);
+  [[nodiscard]] SubmissionHandle submit(EpochHandle epoch, const WorkloadDescriptor& workload);
   [[nodiscard]] SubmissionState status(SubmissionHandle handle) const;
   void wait(SubmissionHandle handle);
 
@@ -142,12 +173,18 @@ class Runtime {
   void drain_persistent_dispatcher();
   [[nodiscard]] DispatcherStats dispatcher_stats() const;
 
+  // begin_epoch throws on failed startup; current_epoch() exposes that failed identity for recovery.
+  [[nodiscard]] EpochHandle begin_epoch();
+  [[nodiscard]] EpochHandle current_epoch() const;
+  [[nodiscard]] EpochStatus epoch_status(EpochHandle epoch) const;
+  void drain_epoch(EpochHandle epoch);
+
   [[nodiscard]] bool is_running() const noexcept;
   [[nodiscard]] int device_id() const noexcept;
 
  private:
   friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
   friend void detail::testing::hold_kernel_exit(Runtime&);
   friend void detail::testing::release_kernel_exit(Runtime&);
   friend bool detail::testing::wait_for_kernel_exit_hold(Runtime&, std::chrono::milliseconds);
@@ -157,10 +194,13 @@ class Runtime {
   friend void detail::testing::clear_mutex_contention();
   friend void detail::testing::note_mutex_contention();
   friend bool detail::testing::wait_for_mutex_contention(std::chrono::milliseconds);
+  friend void detail::testing::set_next_epoch_generation(Runtime&, std::uint64_t);
 #endif
 
   struct Impl;
   Impl* impl_;
+  [[nodiscard]] SubmissionHandle submit_impl(const WorkloadDescriptor& workload,
+                                             const EpochHandle* required_epoch);
 };
 
-}  // namespace megakernel
+}  // namespace cudmgkrnl

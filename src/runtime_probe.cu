@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace megakernel::detail {
+namespace cudmgkrnl::detail {
 
 namespace {
 
@@ -33,4 +33,4 @@ void launch_add_kernel(cudaStream_t stream, const float* a, const float* b, floa
   add_float_kernel<<<blocks, threads, 0, stream>>>(a, b, output, count);
 }
 
-}  // namespace megakernel::detail
+}  // namespace cudmgkrnl::detail

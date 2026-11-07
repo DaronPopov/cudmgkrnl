@@ -3,7 +3,7 @@
 #include <cuda/atomic>
 #include <cuda_runtime.h>
 
-namespace megakernel::detail {
+namespace cudmgkrnl::detail {
 namespace {
 
 __global__ void persistent_kernel(PersistentCommandRing* ring) {
@@ -37,7 +37,7 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
     }
     __syncthreads();
     if (should_exit != 0) {
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
       if (threadIdx.x == 0) {
         cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_exit);
         cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> release(ring->test_release_exit);
@@ -51,7 +51,7 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
       break;
     }
     if (ticket == 0) continue;
-#ifdef MEGAKERNEL_TESTING
+#ifdef CUDMGKRNL_TESTING
     if (threadIdx.x == 0) {
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_command);
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> release(ring->test_release_command);
@@ -87,4 +87,4 @@ void launch_persistent_dispatcher(void* device_ring, void* stream) {
       static_cast<PersistentCommandRing*>(device_ring));
 }
 
-}  // namespace megakernel::detail
+}  // namespace cudmgkrnl::detail

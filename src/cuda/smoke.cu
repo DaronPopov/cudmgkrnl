@@ -1,4 +1,4 @@
-#include "megakernel/smoke.hpp"
+#include "cudmgkrnl/smoke.hpp"
 
 #include <cuda_runtime.h>
 

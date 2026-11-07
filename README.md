@@ -1,6 +1,6 @@
-# cumgkrl
+# cudmgkrnl
 
-`cumgkrl` is an experimental C++20/CUDA runtime built around Existence Before Use (EBU). It
+`cudmgkrnl` is an experimental C++20/CUDA runtime built around Existence Before Use (EBU). It
 provides runtime-owned CUDA memory-pool allocations, generation-safe buffer handles, bounded
 `AddFloat` workload admission, and an optional cooperative persistent dispatcher. The reference
 execution path launches one CUDA kernel per workload; persistent execution must be activated
@@ -13,8 +13,8 @@ before activation; allocation, transfer, release, and ordinary synchronization a
 until the dispatcher drains. See [the architecture guide](docs/architecture.md) for ownership,
 synchronization, cleanup, and future work.
 
-The public headers remain under `include/megakernel` and use the `megakernel` C++ namespace. The
-repository and CMake project are named `cumgkrl`.
+The public headers remain under `include/cudmgkrnl` and use the `cudmgkrnl` C++ namespace. The
+repository and CMake project are named `cudmgkrnl`.
 
 ## Requirements
 
@@ -24,8 +24,10 @@ repository and CMake project are named `cumgkrl`.
 - Ninja
 
 The supplied Debug and Release presets target CUDA architecture 86, matching the RTX 3070 used for
-physical integration testing. Override `CUMGKRL_CUDA_ARCHITECTURES` when configuring for another
-GPU. If NVCC is not on `PATH`, set `CUDACXX` to its full path before configuring.
+physical integration testing. Override `CUDMGKRNL_CUDA_ARCHITECTURES` when configuring for another
+GPU. Set `CUDACXX` to the full path of `nvcc` if it is not on `PATH`. If `cmake` or `ctest` fails
+with `ModuleNotFoundError: No module named 'cmake'`, a broken Python wrapper is shadowing the system
+tools; use `/usr/bin/cmake` and `/usr/bin/ctest`, or put `/usr/bin` before `~/.local/bin` in `PATH`.
 
 ## Build and test
 
@@ -43,6 +45,19 @@ The CUDA smoke and runtime GPU integration tests require a compatible GPU. CTest
 when no CUDA device is available; a skipped test is not evidence of GPU execution. The host lifecycle
 test does not require a GPU.
 
+The permanent public-API E2E harness and its suite descriptions are in
+[docs/testing.md](docs/testing.md). CTest runs its fast smoke profile serially with the other
+GPU-heavy test targets. Broader integration, seeded stress, soak, and performance profiles are
+opt-in:
+
+```sh
+build/release/cudmgkrnl_e2e --list
+build/release/cudmgkrnl_e2e --suite integration
+build/release/cudmgkrnl_e2e --suite stress --seed 20261106 --iterations 2000
+build/release/cudmgkrnl_e2e --suite performance --warmup 5 --samples 40 \
+  --json reports/run.json --csv reports/run.csv
+```
+
 ## Current scope
 
 - Runtime lifecycle with one owned CUDA stream and no device reset.
@@ -51,6 +66,9 @@ test does not require a GPU.
 - Bounded `AddFloat` admission with buffer pinning and completion tracking.
 - Opt-in persistent `AddFloat` dispatch through a bounded host/device command ring, with cooperative
   drain.
+- Sequential generation-safe execution epochs over that dispatcher; allocations remain runtime-owned
+  and can survive epoch retirement.
+- Native C++20 public-API E2E, seeded stress, soak, and performance harness built with CMake.
 
-Execution epochs, epoch-specific authority, multiple pools or streams, custom suballocation, other
-workload types, and multi-GPU execution are not implemented.
+Multiple active epochs, multiple pools or streams, custom suballocation, other workload types, and
+multi-GPU execution are not implemented.
