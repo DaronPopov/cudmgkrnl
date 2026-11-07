@@ -9,8 +9,9 @@ production fix is claimed, and Racecheck correctness is not qualified.
 
 ## Revision and files
 
-Starting revision: `e2555eaa36993b639eec098219673e476df4f40b` (`main`). Ending revision and commit
-will be recorded after publication. PASS 06 intended changes add `tests/mapping/racecheck_reproducer.cpp`,
+Starting revision: `e2555eaa36993b639eec098219673e476df4f40b` (`main`). The ending revision is the
+published PASS 06 commit reported in the delivery summary. PASS 06 changes add
+`tests/mapping/racecheck_reproducer.cpp`,
 register its focused CTest case, add this investigation/root-cause/results documentation, and update
 `docs/testing.md` and `docs/mapping/execution-model.md`. Four pre-existing deletions under
 `docs/refactoring/` are unrelated and remain excluded.
