@@ -225,3 +225,29 @@ is separate and may only be claimed for an actually executed duration-controlled
 profiles are implemented. Extended Debug stress has completed 12,000 ordinary developer submissions,
 12,999 resident developer submissions and 1,001 epochs with passing oracles. Final Debug/Release
 suite and soak qualification are recorded in [PASS 07 results](pass07-results.md).
+
+## Pass 08 — controlled performance characterization
+
+**Objective.** Compare the existing ordinary launch and cooperative resident paths using the same
+public Independent bodies. Measure host admission, host-observed completion, sustained throughput,
+and resident activation/drain independently.
+
+**Boundary.** Add `benchmarks/kernel_api/` and performance methodology/results only. Preserve
+production scheduling, protocol, lifecycle, memory ownership and API behavior. Device-only
+per-command time is unavailable unless valid instrumentation is independently justified.
+
+**Workloads.** Fixed tiny through large and irregular geometries; minimal compute, dependent
+arithmetic, read/write traffic, five-buffer and eight-buffer bodies. Repeated warm runs vary bounded
+submission depth and resident CTA count. Validate outputs outside timed regions.
+
+**Qualification.** Run clean Debug and Release configured CTest suites, Release benchmark sweeps,
+and focused sanitizers for any new CUDA behavior. Label host intervals as host measurements and
+capture GPU/toolchain context and variation. Do not infer device bandwidth or individual resident
+command duration from host timing.
+
+**PASS 08 actual outcome.** The benchmark harness and methodology are implemented. On the documented
+RTX 3070, the measured Release matrix showed lower resident admission time but higher host-observed
+completion latency and lower confirmed throughput for every compared case. Four cooperative CTAs
+improved large resident cases without reversing that result. Clean Debug and Release CTest passed;
+focused benchmark Memcheck, Racecheck and Synccheck passed. See [PASS 08 results](pass08-results.md)
+and the machine-readable records in `performance/`.

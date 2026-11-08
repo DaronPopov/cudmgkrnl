@@ -68,6 +68,11 @@ build/debug/cudmgkrnl_kernel_api_stress --profile extended --seed 20261108
 build/debug/cudmgkrnl_kernel_api_stress --profile soak --duration-sec 600 --seed 20261108
 ```
 
+PASS 08's controlled ordinary/resident benchmark is built as
+`cudmgkrnl_kernel_api_benchmark`; usage, workload names, timing fields and sweep options are in
+[the benchmark guide](benchmarks/kernel_api/README.md). Its qualification data is in
+[PASS 08 results](docs/kernel-api/pass08-results.md).
+
 Register extended stress with `-DCUDMGKRNL_ENABLE_EXTENDED_STRESS=ON`; register a CTest soak with
 `-DCUDMGKRNL_SOAK_DURATION_SEC=600`. The harness and result interpretation are described in
 [docs/testing.md](docs/testing.md) and [PASS 07 results](docs/kernel-api/pass07-results.md).

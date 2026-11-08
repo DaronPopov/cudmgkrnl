@@ -281,6 +281,11 @@ include the Runtime archive and client CUDA object. The standalone project in
 `examples/kernel_api/` is the reproducible consumer reference; this build topology is qualified on
 the toolchain and hardware listed in `pass06-results.md` only.
 
+PASS 08 measures submission-call duration, per-handle host completion observation, and epoch
+activation/drain with `steady_clock`. These values are host-observed intervals. The persistent
+dispatcher spans multiple commands, so its kernel lifetime cannot represent individual command
+execution time. See [the measurement methodology](performance/methodology.md).
+
 ## Explicitly unsupported in the first API
 
 - Runtime compilation, PTX/JIT module loading, binary plugins and cross-process code registration.

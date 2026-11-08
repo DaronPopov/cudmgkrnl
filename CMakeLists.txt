@@ -80,6 +80,15 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfig.cmake
   ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfigVersion.cmake
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cudmgkrnl)
 
+add_executable(cudmgkrnl_kernel_api_benchmark benchmarks/kernel_api/benchmark.cu)
+target_link_libraries(cudmgkrnl_kernel_api_benchmark PRIVATE cudmgkrnl_runtime CUDA::cudart)
+target_compile_features(cudmgkrnl_kernel_api_benchmark PRIVATE cxx_std_20 cuda_std_20)
+target_compile_definitions(cudmgkrnl_kernel_api_benchmark PRIVATE
+  CUDMGKRNL_BENCHMARK_BUILD_TYPE="$<CONFIG>")
+set_target_properties(cudmgkrnl_kernel_api_benchmark PROPERTIES
+  CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+  CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+
 if(BUILD_TESTING)
   add_executable(cudmgkrnl_mapping_gpu_tests
     tests/mapping/mapping_gpu_tests.cu src/mapping/experimental_dispatch.cu)
