@@ -185,3 +185,9 @@ unrun checks separately and include exact toolchain/device context.
 are covered by repeatable oracle tests, sanitizer results are attached to the supported contract,
 and all unsupported synchronization/features are explicit in public docs. A wider performance claim
 requires separately designed measurements and is not a completion condition for the API.
+
+**PASS 06 actual outcome.** Implemented and qualified for the documented NVCC/CMake/GPU configuration.
+The project installs and exports `cudmgkrnl::runtime`; the separate example project consumes that
+package, final-links client device code, and passes ordinary and resident CPU oracles. The root
+build also includes the example as a serialized CTest target with focused sanitizer profiles. See
+[PASS 06 results](pass06-results.md) for the exact build, test and sanitizer matrix.

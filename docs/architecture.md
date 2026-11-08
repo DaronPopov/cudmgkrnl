@@ -143,10 +143,9 @@ within that runtime; transferring arena ownership across runtime boundaries rema
 
 PASS 01 implements the runtime-owned stream lifecycle. PASS 02 adds generation-checked handles and
 runtime-owned buffers. PASS 03 backs those buffers with one CUDA memory pool, logical budget
-accounting, pool statistics, and stream-ordered retirement. PASS 05 adds an optional persistent
-AddFloat dispatcher, extended by MAPPER PASS 02 to two mapped operations. PASS 07 adds sequential
-epoch identity and authority over that dispatcher;
-switching between execution regimes remains future work.
+accounting, pool statistics, and stream-ordered retirement. The persistent dispatcher supports
+built-in operations and, since Kernel API PASS 05, registered Independent CUDA C++ bodies. Sequential
+epoch identity and retirement remain under the Runtime's single authority.
 
 ### Implemented in PASS 04: bounded workload admission
 
@@ -155,8 +154,11 @@ supports `Saxpy` and `ClampedAffine` under Independent scope.
 It names two input handles, one output handle, an element count, and access modes. Admission accepts
 only `Read`, `Read`, `Write`, rejects output/input aliasing, checks the element byte-count for
 overflow, validates all handle runtime identities and generations, and verifies every buffer is
-large enough. There is no arbitrary kernel callback or dynamic operation registry. Mapped operation
-IDs are a fixed compile-time dispatch set.
+large enough. Built-in mapped operation IDs remain a fixed compile-time dispatch set. Separately,
+`cudmgkrnl/kernel.hpp` provides typed, compile-time developer-authored Independent bodies; these do
+not require a built-in operation ID or central switch case. See the
+[Kernel API architecture](kernel-api/architecture.md) for its eight-binding and 128-byte payload
+contract.
 
 `RuntimeConfig::submission_capacity` defaults to 16 and must be in the fixed range 1 through 1024.
 The runtime preallocates that many completion records and queue entries at startup. `submit()`
@@ -184,8 +186,8 @@ launch failure is recorded as Failed. A failed drain leaves dependencies intact 
 serialize with each other; there is no worker thread or second stream.
 
 The ordinary path remains the reference path: admitted AddFloat launches its specialized kernel;
-mapped operations launch their shared device bodies on the runtime stream. PASS 05 adds an explicitly
-activated persistent path below.
+mapped operations and registered Independent bodies use their ordinary CUDA adapters on the runtime
+stream. The explicitly activated persistent path is described below.
 
 ### Implemented in PASS 05 and extended through MAPPER PASS 03: persistent dispatcher
 
@@ -193,9 +195,9 @@ activated persistent path below.
 It launches one persistent cooperative kernel on the same runtime-owned stream. The default is one
 CTA of 128 threads. `RuntimeConfig::persistent_worker_ctas` can select a bounded multi-CTA grid;
 the CUDA launcher checks cooperative-launch support and the compiled kernel's occupancy limit
-before launch. A grid leader consumes tickets in FIFO order, all CTAs cooperatively perform bounded
-AddFloat, SAXPY, or clamped affine work, and completion is published only after the full grid
-finishes the command.
+before launch. A grid leader consumes tickets in FIFO order; all CTAs cooperatively perform bounded
+AddFloat, SAXPY, clamped affine, SumFloat, or registered Independent work. Completion is published
+only after the full grid finishes the command. SumFloat retains its separate collective branch.
 Commands submitted after activation are handled by the same launch. `kernel_launch_count` is
 cumulative for the Runtime lifetime and lets callers verify activation count. Published/completed
 counters are cumulative diagnostic counts; command sequence numbers restart at zero for each
@@ -205,9 +207,9 @@ the host has not yet observed.
 The transport is one fixed-size `cudaHostAllocMapped` pinned ring, capped by the already bounded
 `submission_capacity` (maximum 1024). The host is the sole producer and one cooperative worker grid
 is the sole consumer;
-Runtime calls serialize through its mutex. A ring slot contains a 48-byte fixed tagged command with
-resolved device addresses, logical block size, scalar arguments, and element count. Public handles
-are validated and buffers pinned by the host before a command is
+Runtime calls serialize through its mutex. A ring slot contains a 160-byte tagged command. Built-in
+commands retain their existing fields; registered Independent commands carry a device-callable
+entrypoint and bounded 128-byte payload. Public handles are validated and buffers pinned by the host before a command is
 published. Device code never resolves public identities. Submission records and ring slots are
 separate: submission records are reusable only after terminal completion and generation advance;
 ring slots are reusable only after the device completion sequence proves the prior command finished.
@@ -247,12 +249,13 @@ Draining, or Failed. Prepare buffers and transfers before activation; drain befo
 operations. This avoids queueing a memory-pool operation behind a kernel that waits for host commands.
 Ordinary per-workload CUDA launches remain available when the persistent dispatcher is inactive.
 
-The persistent regime is a bounded fixed-operation command processor, not an unbounded kernel, a
-general GPU scheduler, or arbitrary CUDA kernel execution. The cooperative CTA count is selected
-explicitly and defaults to one; oversized configurations are rejected rather than silently reduced.
-The internal grid barrier does not enable user grid synchronization, block-cooperative mapped
-operations, shared-memory virtualization, or arbitrary kernel bodies. Custom suballocation,
-multiple pools, and larger-scale scheduling remain future work.
+The persistent regime is a bounded command processor, not an unbounded kernel or a general GPU
+scheduler. It supports fixed built-in operations and registered stateless Independent bodies under
+the public Kernel API contract. The cooperative CTA count is selected explicitly and defaults to
+one; oversized configurations are rejected rather than silently reduced. Dispatcher grid barriers
+do not enable user grid synchronization, block-cooperative mapped operations, shared-memory
+virtualization, or arbitrary CUDA bodies outside that contract. Custom suballocation, multiple
+pools, and larger-scale scheduling remain future work.
 
 ### PASS 06 lifecycle clarification
 

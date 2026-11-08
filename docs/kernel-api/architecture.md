@@ -7,7 +7,9 @@ implements compile-time registered Independent kernels through ordinary CUDA exe
 widened registered-kernel bindings and submission references to eight. PASS 05 adds registered
 Independent device calls to the production persistent dispatcher through its existing epoch, ring,
 completion and recovery lifecycle. See [PASS 05 results](pass05-results.md) for qualification limits.
-The current source is authoritative where design and implementation differ.
+PASS 06 adds a minimal installed CMake package and a separately configured external consumer. See
+[PASS 06 results](pass06-results.md) for that qualification. The current source is authoritative
+where design and implementation differ.
 
 The source map below is sufficient to understand this design without earlier phase reports:
 
@@ -99,7 +101,7 @@ operation-independent in responsibility. Built-ins retain their fixed descriptor
 Independent commands carry a bounded type-erased device entry and payload through the same record,
 ring and lifetime path.
 
-## Proposed authoring model and API
+## Implemented authoring model and API
 
 Use a compile-time kernel body plus typed buffer/scalar bindings. A developer writes one ordinary
 CUDA C++ device-callable functor, with no host/device byte serialization code:
@@ -115,7 +117,7 @@ struct Scale {
   }
 };
 
-auto scale = cudmgkrnl::make_kernel<Scale>();
+auto scale = cudmgkrnl::mapping::make_kernel<Scale>();
 auto submission = runtime.submit(
     scale, cudmgkrnl::mapping::LogicalGeometry{count, 128},
     cudmgkrnl::read<float>(input), cudmgkrnl::write<float>(output),
@@ -123,8 +125,7 @@ auto submission = runtime.submit(
 runtime.wait(submission);
 ```
 
-This is an API sketch, not compile-verified spelling. `make_kernel<Body>()` returns a small
-compile-time registration descriptor. `read<T>`, `write<T>` and `read_write<T>` are host-side
+`make_kernel<Body>()` returns a compile-time descriptor. `read<T>`, `write<T>` and `read_write<T>` are host-side
 bindings containing only a `BufferHandle` and access intent. `scalar(value)` marks a by-value scalar.
 The body signature is checked against the binding pack during NVCC compilation. The body type is
 stateless and trivially copyable; all invocation state arrives through typed arguments. Body and
@@ -157,8 +158,8 @@ tuple. A compile-time layout calculation bounds their aggregate parameter size t
 their maximum alignment to 16. The initial API accepts arithmetic scalar types up to 64 bits, not
 host references, strings, owning objects, host pointers or arbitrary nested pointers. Buffer
 pointers are generated from validated bindings, never supplied as pointer-valued scalar arguments.
-CUDA copies ordinary launch parameter values during the launch call. Future resident parameters
-would need to be copied into a command slot before ticket publication and retained until safe reuse.
+CUDA copies ordinary launch parameter values during the launch call. Resident parameters are packed
+into the mapped command before ticket publication and retained until safe ring-slot reuse.
 
 ## Registration and dispatch
 
@@ -172,7 +173,8 @@ requires the same descriptor and argument types to have been registered before e
 Registration never accepts a function address from the caller. The ordinary host launcher thunk and
 device body are instantiated in the `.cu` unit; no runtime module loader, mutable built-in operation
 enum, plugin discovery service or second scheduler is added. Registration does not admit buffers or
-work.
+work. The typed arguments passed to registration are type witnesses only; their values, including
+buffer handles, are not retained or validated. Every actual binding is validated during submission.
 
 Resident use prepares the same typed specialization before beginning an epoch:
 
@@ -262,11 +264,22 @@ remain outside Runtime ownership guarantees and are unsupported by the public co
 
 ## Ordinary and resident parity
 
-PASS 03 continues to compile one body definition into an ordinary templated global-kernel adapter. Registered
-kernels are rejected while the persistent dispatcher is active; they are never routed to a built-in
-operation or silently sent through an unimplemented resident path. A future resident adapter may
-call the same body through a device-callable entrypoint, but that integration is unimplemented.
-Runtime lifecycle and existing built-ins remain unchanged. No resident support is claimed.
+One body and typed argument specialization compile an ordinary templated global-kernel adapter and
+a resident device-callable entrypoint. The Runtime uses ordinary submission when no persistent epoch
+is active. Resident use requires `register_kernel()` before `begin_epoch()` and then submits through
+the same `Runtime::submit()` interface while the epoch is active. Registration is per Runtime and
+per configured device; up to 64 specializations are retained for that Runtime's lifetime. The
+Runtime lifecycle, built-in operations and SumFloat collective branch remain separate and unchanged.
+
+## External CMake consumer contract
+
+The installed package exports `cudmgkrnl::runtime`, its public include directory and the transitive
+`CUDA::cudart` dependency. A client needs a CUDA-aware executable target containing its body
+translation unit, `CUDA_SEPARABLE_COMPILATION ON`, `CUDA_RESOLVE_DEVICE_SYMBOLS ON`, and an explicit
+`CUDA_ARCHITECTURES` value matching the installed Runtime's architecture. The final device link must
+include the Runtime archive and client CUDA object. The standalone project in
+`examples/kernel_api/` is the reproducible consumer reference; this build topology is qualified on
+the toolchain and hardware listed in `pass06-results.md` only.
 
 ## Explicitly unsupported in the first API
 

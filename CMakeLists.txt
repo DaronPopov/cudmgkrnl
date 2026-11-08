@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(cudmgkrnl LANGUAGES CXX CUDA)
+project(cudmgkrnl VERSION 0.1.0 LANGUAGES CXX CUDA)
 
 include(CTest)
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 find_package(CUDAToolkit REQUIRED)
 
 set(CUDMGKRNL_TEST_TIMEOUT_SCALE "1" CACHE STRING
@@ -42,14 +44,32 @@ target_compile_features(cudmgkrnl_smoke PRIVATE cxx_std_20)
 add_library(cudmgkrnl_runtime STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
   src/execution/epoch_history.cpp src/cuda/kernels.cu
   src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp)
+add_library(cudmgkrnl::runtime ALIAS cudmgkrnl_runtime)
+set_target_properties(cudmgkrnl_runtime PROPERTIES EXPORT_NAME runtime)
 target_include_directories(cudmgkrnl_runtime PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_features(cudmgkrnl_runtime PUBLIC cxx_std_20 cuda_std_20)
 target_link_libraries(cudmgkrnl_runtime PUBLIC CUDA::cudart)
 set_target_properties(cudmgkrnl_runtime PROPERTIES
   CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
   CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS OFF
   POSITION_INDEPENDENT_CODE ON)
+
+install(TARGETS cudmgkrnl_runtime EXPORT cudmgkrnlTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(DIRECTORY include/cudmgkrnl DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT cudmgkrnlTargets FILE cudmgkrnlTargets.cmake
+  NAMESPACE cudmgkrnl:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cudmgkrnl)
+configure_package_config_file(cmake/cudmgkrnlConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cudmgkrnl)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfigVersion.cmake
+  VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cudmgkrnl)
 
 if(BUILD_TESTING)
   add_executable(cudmgkrnl_mapping_gpu_tests
@@ -273,4 +293,22 @@ if(BUILD_TESTING)
   add_test(NAME cudmgkrnl_e2e_smoke COMMAND cudmgkrnl_e2e --suite smoke)
   set_tests_properties(cudmgkrnl_e2e_smoke PROPERTIES
     SKIP_RETURN_CODE 77 RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_SHORT})
+endif()
+
+add_subdirectory(examples/kernel_api)
+if(BUILD_TESTING)
+  add_test(NAME cudmgkrnl_kernel_api_external COMMAND cudmgkrnl_kernel_api_external)
+  set_tests_properties(cudmgkrnl_kernel_api_external PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+  if(CUDMGKRNL_COMPUTE_SANITIZER)
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_kernel_api_external_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_external>)
+      set_tests_properties(cudmgkrnl_kernel_api_external_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+    endforeach()
+  endif()
 endif()

@@ -10,6 +10,7 @@ fault and device-handshake tests remain in `cudmgkrnl_runtime_gpu_tests`.
 | Layer | Target | Source location | Role |
 |---|---|---|---|
 | CUDA smoke | `cudmgkrnl_smoke` | `examples/smoke/` | Minimal CUDA compiler/device execution check |
+| External Kernel API consumer | `cudmgkrnl_kernel_api_external` | `examples/kernel_api/` | Two public developer bodies through ordinary and resident modes; CPU oracles, five logical bindings, exported-target and final device-link coverage |
 | Host contract tests | `cudmgkrnl_runtime_host_tests` | `tests/host/runtime_contract_tests.cpp` | Constructor, invalid descriptor, and pre-admission lifecycle checks |
 | Host test-support tests | `cudmgkrnl_test_support_host_tests` | `tests/host/test_support_tests.cpp` | Test gate acknowledgment and bounded timeout; no CUDA device initialization |
 | CUDA lifecycle tests | `cudmgkrnl_runtime_gpu_tests` | `tests/gpu/*.cpp` | Allocation, submission, epoch, and dispatcher invariants; stable runner in `runtime_gpu_tests.cpp` |
@@ -119,6 +120,10 @@ unbounded submission records.
 
 Each GPU CTest uses the `cudmgkrnl_cuda_device` resource lock and `RUN_SERIAL`; the existing smoke and
 fault/lifecycle tests use the same lock. Do not run GPU-heavy suites concurrently on the same GPU.
+The external Kernel API consumer's base and Memcheck/Racecheck/Synccheck CTest profiles use this
+same lock. Its independently installed package build is also exercised from a clean build and
+prefix directory; exact commands and results are in
+[Kernel API PASS 06 results](kernel-api/pass06-results.md).
 Long manual profiles should have an external process deadline, for example:
 
 ```sh

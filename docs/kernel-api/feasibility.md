@@ -6,6 +6,7 @@ The design is an extension of the current Runtime, not a new launch service. The
 owns the stream, memory pool, opaque generation-checked buffers, bounded submission records, the
 persistent command ring and epoch retirement. PASS 02 added typed ordinary kernels. PASS 05 uses
 the same body through the production persistent dispatcher after explicit per-Runtime registration.
+PASS 06 verifies an external install/export consumer with a clean package and executable device link.
 Built-in operations and the separate raw-pointer mapping experiment retain their existing paths.
 
 The ordinary mapped and resident built-ins share `SaxpyBody` and `ClampedAffineBody` through
@@ -98,15 +99,14 @@ dispatch. Keep it separate until a distinct collective API is designed.
 
 ## ABI and lifetime feasibility
 
-Compile-time typed bindings remove per-kernel host serialization while keeping a bounded generic
-ordinary launch ABI. The current executable limit is 128 bytes of aggregate CUDA kernel parameters,
-16-byte maximum alignment, and at most three buffer bindings. The third limit matches the existing
-submission record's three-reference
-capacity; PASS 03 owns any safe generalization to eight. Host-side binding descriptors hold opaque
-`BufferHandle`s and access modes; they are never copied as device arguments. Runtime resolves each
-binding only after validating owner, generation, liveness and required bytes. The typed CUDA kernel
-parameter list then contains device addresses produced from those validated slots plus scalar
-values. They are passed individually to the generated kernel, not serialized into a byte buffer.
+Compile-time typed bindings remove per-kernel host serialization while keeping bounded generic
+argument representations. The current limits are 128 bytes of packed payload, 16-byte maximum
+alignment, and eight logical buffer bindings. Submission records retain up to eight distinct
+allocation references; repeated read bindings remain separate logical arguments but share one pin.
+Host-side binding descriptors hold opaque `BufferHandle`s and access modes; they are never copied as
+device arguments. Runtime resolves each binding only after validating owner, generation, liveness
+and required bytes. Ordinary launches receive resolved device addresses and scalar values as typed
+kernel parameters; resident execution stores those values in its distinct bounded command payload.
 
 Ordinary CUDA launch parameters are consumed as enqueue-time parameter data by the tested generated
 adapter. Resident command bytes are in the bounded mapped ring; publication
@@ -120,7 +120,7 @@ static unmanaged pointer. Those are author contract violations. The runtime can 
 that buffers supplied through its API exist, belong to this Runtime, match their generation, satisfy
 declared byte extent, and remain alive until confirmed completion.
 
-## PASS 02 ordinary adapter evidence
+## Ordinary and resident adapter evidence
 
 The production ordinary adapter is defined in the public CUDA header and instantiated by the client
 `.cu` translation unit. Its host thunk receives the stack-resident typed binding tuple and the
@@ -128,14 +128,14 @@ validated device addresses resolved by Runtime, materializes typed device parame
 a 128-thread grid on the opaque Runtime stream. CUDA receives the typed arguments as individual
 kernel parameters; the compile-time layout calculation enforces the 128-byte/16-byte limits. The
 kernel checks its flat index against the logical work extent and invokes the body with
-`IndependentContext`. The Runtime retains unique buffer
-references in the normal three-slot `SubmissionRecord`; `wait()` synchronizes the existing stream
-and settles that record.
+`IndependentContext`. The Runtime retains each unique allocation reference in the existing
+eight-reference `SubmissionRecord` until confirmed completion.
 
-The focused client test uses `AffineBody`, which is not a built-in operation, and `ShiftBody`, a
-second developer-defined body. Both are submitted through the public API against Runtime-owned
-buffers, with non-default scalar values and CPU oracles. This verifies the ordinary thunk boundary
-but does not exercise resident dispatch, device function pointers or a generic command ABI.
+The production Kernel API test exercises multiple developer bodies and argument layouts through
+ordinary and resident execution, including eight logical bindings, CPU oracles, repeated commands,
+ring reuse and sequential epochs. PASS05 also adds timeout/query/recovery tests around pending
+developer commands. PASS06 adds a clean installed-package consumer; its results are recorded in
+[PASS 06 results](pass06-results.md).
 
 ## Build, test and sanitizer integration
 
@@ -145,11 +145,21 @@ include host contract tests, GPU lifecycle and mapping tests, reduction tests, p
 and an isolated raw-pointer mapping test. The runtime test library adds fault hooks and probes; the
 public E2E executable links the production Runtime.
 
-`docs/testing.md` describes Compute Sanitizer profiles as opt-in and distinguishes process deadlines
-from CUDA retirement evidence. `cudmgkrnl_kernel_api_gpu` joins the serialized CUDA device resource
-lock and the existing bounded timeout. On CUDA 13.4.92 / `sm_86` / RTX 3070, its focused Memcheck
-and Racecheck runs completed with zero errors and zero hazards. Synccheck was not run. Sanitizer
-coverage does not prove correctness for all user kernels or schedules.
+Kernel API, resident fault, isolated PASS04 probe and external consumer tests use the serialized CUDA
+resource lock and bounded process timeouts. The focused public API and resident paths run Memcheck,
+Racecheck and Synccheck. PASS05 recorded clean results on CUDA 13.4.92 / `sm_86` / RTX 3070; PASS06
+repeats the profiles against the installed external consumer. Sanitizer coverage does not prove
+correctness for all user kernels or schedules.
+
+## External CMake consumer
+
+The project exports a minimal `cudmgkrnl::runtime` static-library target and a package config that
+finds the transitive `CUDAToolkit` dependency. Installed headers and archive are sufficient for a
+separate CMake project to consume the public API. The client CUDA executable must enable separable
+compilation and final device symbol resolution, and target the same architecture used to build the
+Runtime archive. An example and clean install-prefix procedure are maintained in
+`examples/kernel_api/README.md`. This qualifies the documented CMake/NVCC topology only, not
+arbitrary client build systems or toolchain combinations.
 
 ## Rejected shortcuts and risks
 

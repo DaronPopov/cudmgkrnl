@@ -2,9 +2,9 @@
 
 `cudmgkrnl` is an experimental C++20/CUDA runtime built around Existence Before Use (EBU). It
 provides runtime-owned CUDA memory-pool allocations, generation-safe buffer handles, bounded
-AddFloat and mapped-workload admission, and an optional cooperative persistent dispatcher. The
-reference execution path launches one CUDA kernel per workload; persistent execution must be
-activated explicitly.
+submission and completion, an optional cooperative persistent dispatcher, and a public API for
+developer-authored Independent CUDA C++ kernels. The reference execution path launches one CUDA
+kernel per workload; persistent execution must be activated explicitly.
 
 The implementation favors explicit ownership and bounded behavior over generality. It supports one
 CUDA device, one runtime-owned stream, and one memory pool. Persistent mode defaults to one CTA and
@@ -63,23 +63,26 @@ build/release/cudmgkrnl_e2e --suite performance --warmup 5 --samples 40 \
 - Runtime lifecycle with one owned CUDA stream and no device reset.
 - Runtime-owned buffers backed by one CUDA memory pool, with a logical allocation budget.
 - Opaque buffer and submission identities validated by runtime ownership and generations.
-- Bounded `AddFloat`, SAXPY, and clamped affine admission with buffer pinning and completion tracking.
+- Bounded built-in `AddFloat`, SAXPY, clamped affine and `SumFloat` operations with buffer pinning
+  and completion tracking.
+- Developer-authored, stateless CUDA C++ `IndependentContract` bodies with typed Runtime buffer
+  bindings and arithmetic scalar arguments. The same body can run through ordinary submission or
+  the persistent dispatcher after explicit registration.
 - Opt-in persistent dispatch through a bounded host/device command ring, with cooperative drain.
 - Sequential generation-safe execution epochs over that dispatcher; allocations remain runtime-owned
   and can survive epoch retirement.
 - Native C++20 public-API E2E, seeded stress, soak, and performance harness built with CMake.
 
-Multiple active epochs, multiple pools or streams, custom suballocation, arbitrary developer
-operations, and multi-GPU execution are not implemented.
+Multiple active epochs, multiple pools or streams, custom suballocation, block-scope developer
+kernels, developer collectives, and multi-GPU execution are not implemented. The supported
+developer-kernel contract and its restrictions are documented in the
+[Kernel API architecture](docs/kernel-api/architecture.md).
 
-## CUDA mapping package
+## Kernel API and external clients
 
-`include/cudmgkrnl/mapping/` defines logical independent and block contexts plus typed mapped
-workload descriptors. `Runtime::submit()` accepts SAXPY and clamped affine descriptors using opaque
-buffer handles; within an active epoch the existing resident dispatcher executes them from its
-bounded command ring. `RuntimeConfig::persistent_worker_ctas` selects 1, 2, 4, or 8 verified
-cooperative CTAs on the RTX 3070, while the default remains one. Block synchronization remains
-unsupported for mapped dispatch. See the
-[language contract](docs/mapping/language-contract.md), [architecture](docs/mapping/architecture.md),
-[execution model](docs/mapping/execution-model.md), [synchronization audit](docs/mapping/pass03-synchronization-audit.md),
-[performance observations](docs/mapping/pass03-performance.md), and [PASS 03 results](docs/mapping/pass03-results.md).
+Include `cudmgkrnl/kernel.hpp`, link the exported CMake target `cudmgkrnl::runtime`, and compile
+the client body in a CUDA `.cu` translation unit. Client executables need CUDA separable compilation
+and final device linking, with the same explicitly selected architecture as the Runtime library.
+The [standalone example](examples/kernel_api/README.md) documents installation and external
+consumption. The tested configuration is CUDA 13.4.92, GNU C++ 15.2, CMake 4.2.3 and RTX 3070
+compute capability 8.6; this evidence does not qualify other architectures or toolchains.
