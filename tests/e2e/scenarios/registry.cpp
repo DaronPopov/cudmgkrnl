@@ -16,6 +16,8 @@ std::vector<Scenario> register_scenarios() {
       {"epoch-history-shutdown", "integration", "bounded retirement history and active-epoch shutdown", epoch_history_and_shutdown},
       {"seeded-state-machine", "stress", "reproducible public-operation state model", [](const Config& c) { return seeded_state_machine(c, false); }},
       {"seeded-soak", "soak", "bounded long seeded operation/resource soak", [](const Config& c) { return seeded_state_machine(c, true); }},
+      {"reduction-stress", "stress", "seeded mixed mapped and SumFloat command sequence across epochs", reduction_stress},
+      {"reduction-soak", "soak", "10,000-command reduction-containing lifecycle soak", reduction_soak},
       {"performance", "performance", "runtime, memory, submission, epoch and throughput measurements", performance},
   };
 }

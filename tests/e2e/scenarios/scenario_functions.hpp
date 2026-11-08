@@ -14,4 +14,6 @@ ScenarioResult epoch_history_and_shutdown(const Config&);
 ScenarioResult seeded_state_machine(const Config&);
 ScenarioResult seeded_state_machine(const Config&, bool);
 ScenarioResult performance(const Config&);
+ScenarioResult reduction_stress(const Config&);
+ScenarioResult reduction_soak(const Config&);
 }

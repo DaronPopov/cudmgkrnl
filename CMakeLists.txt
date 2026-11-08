@@ -120,6 +120,9 @@ if(BUILD_TESTING)
   add_test(NAME cudmgkrnl_reduction_gpu COMMAND cudmgkrnl_reduction_gpu_tests)
   set_tests_properties(cudmgkrnl_reduction_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+  add_executable(cudmgkrnl_reduction_benchmark tests/mapping/reduction_benchmark.cpp)
+  target_link_libraries(cudmgkrnl_reduction_benchmark PRIVATE cudmgkrnl_runtime CUDA::cudart)
+  target_compile_features(cudmgkrnl_reduction_benchmark PRIVATE cxx_std_20)
   add_executable(cudmgkrnl_racecheck_reproducer tests/mapping/racecheck_reproducer.cpp)
   target_include_directories(cudmgkrnl_racecheck_reproducer PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
@@ -143,6 +146,7 @@ if(BUILD_TESTING)
     tests/e2e/scenarios/submission_scenarios.cpp
     tests/e2e/scenarios/epoch_scenarios.cpp
     tests/e2e/scenarios/stress_scenarios.cpp
+    tests/e2e/scenarios/reduction_scenarios.cpp
     tests/e2e/scenarios/performance_scenarios.cpp
     tests/e2e/report.cpp)
   target_include_directories(cudmgkrnl_e2e PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e)

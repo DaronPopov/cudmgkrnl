@@ -111,6 +111,8 @@ struct alignas(64) PersistentCommandRing {
   alignas(4) std::uint32_t test_hold_worker = 0;
   alignas(4) std::uint32_t test_release_worker = 0;
   alignas(4) std::uint32_t test_worker_waiting = 0;
+  alignas(4) std::uint32_t test_worker_hold_phase = 0;
+  alignas(4) std::uint32_t test_sum_finalized_ticket = 0;
   alignas(4) std::uint32_t test_observation_enabled = 0;
   alignas(4) std::uint32_t test_observed_index = 32;
   alignas(4) std::uint32_t test_diagnostic_readers = 0;

@@ -25,8 +25,11 @@ void hold_kernel_command(Runtime& runtime);
 void release_kernel_command(Runtime& runtime);
 bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
 void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
+void hold_resident_worker_after_partial(Runtime& runtime, std::uint32_t cta);
 void release_resident_worker(Runtime& runtime);
 bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+bool persistent_ring_live(Runtime& runtime);
+std::uint32_t reduction_finalized_ticket(Runtime& runtime);
 void arm_command_observation(Runtime& runtime, std::uint32_t logical_index);
 struct CommandObservation;
 CommandObservation read_command_observation(Runtime& runtime, std::uint32_t ticket);
@@ -220,8 +223,11 @@ class Runtime {
   friend void detail::testing::release_kernel_command(Runtime&);
   friend bool detail::testing::wait_for_kernel_command_hold(Runtime&, std::chrono::milliseconds);
   friend void detail::testing::hold_resident_worker(Runtime&, std::uint32_t);
+  friend void detail::testing::hold_resident_worker_after_partial(Runtime&, std::uint32_t);
   friend void detail::testing::release_resident_worker(Runtime&);
   friend bool detail::testing::wait_for_resident_worker_hold(Runtime&, std::chrono::milliseconds);
+  friend bool detail::testing::persistent_ring_live(Runtime&);
+  friend std::uint32_t detail::testing::reduction_finalized_ticket(Runtime&);
   friend void detail::testing::arm_command_observation(Runtime&, std::uint32_t);
   friend detail::testing::CommandObservation detail::testing::read_command_observation(
       Runtime&, std::uint32_t);

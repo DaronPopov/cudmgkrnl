@@ -273,6 +273,20 @@ resident SumFloat. It covers 33 input sizes through 1,048,576 elements and resid
 GPU-resource locked and has the Runtime timeout. The [PASS 09 results](mapping/pass09-results.md)
 records which broader sanitizer, fault, and stress checks remain unqualified.
 
+PASS 10 extends that executable with deterministic phases: `--fault-only`, `--hold-only`,
+`--scratch-only`, `--numerical-only`, `--mixed-only`, and `--baseline-only`. Without an option it
+runs all phases. The E2E runner now has opt-in `reduction-stress` and `reduction-soak` scenarios,
+for example `cudmgkrnl_e2e --scenario reduction-stress --seed 1010 --iterations 2000` and
+`cudmgkrnl_e2e --scenario reduction-soak --seed 1010 --iterations 10000`. Soak uses 10,000
+commands and alternates empty and populated epochs. Results are in
+[`pass10-stress-results.csv`](mapping/pass10-stress-results.csv).
+
+The Release benchmark command is
+`cudmgkrnl_reduction_benchmark --mode both --wait-policy fixed --warmup 5 --samples 25 --output docs/mapping/pass10-performance-samples.csv`.
+Use `--elements N` and `--ctas N` for a targeted case. It writes raw samples and leaves device-only
+time blank because the public Runtime does not expose its owned stream for valid event timing.
+See [PASS 10 performance methodology](mapping/pass10-performance.md).
+
 The seeded model body and PRNG are unchanged. A same-seed repeated run can still vary in selected operations when asynchronous completion is observed at a different point and changes the model's pending-handle filtering. This pre-existing reproducibility gap was observed during PASS04 and is documented in `docs/refactoring/pass04-test-inventory.md`; it was not changed as part of file organization.
 
 The performance scenario retains its original upload measurement closure, including the out-of-bounds download check inside the timed closure. Treat that boundary as the existing report contract until a separately scoped measurement change can update baseline comparisons.

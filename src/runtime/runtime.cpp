@@ -1431,6 +1431,18 @@ void hold_resident_worker(Runtime& runtime, std::uint32_t cta) {
   if (!ring || cta >= runtime.impl_->config.persistent_worker_ctas)
     throw std::out_of_range("Test resident worker CTA is unavailable");
   ring->test_worker_cta = cta;
+  ring->test_worker_hold_phase = 0;
+  system_store(ring->test_worker_waiting, 0);
+  system_store(ring->test_release_worker, 0);
+  system_store(ring->test_hold_worker, 1);
+}
+void hold_resident_worker_after_partial(Runtime& runtime, std::uint32_t cta) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring || cta >= runtime.impl_->config.persistent_worker_ctas)
+    throw std::out_of_range("Test resident worker CTA is unavailable");
+  ring->test_worker_cta = cta;
+  ring->test_worker_hold_phase = 1;
   system_store(ring->test_worker_waiting, 0);
   system_store(ring->test_release_worker, 0);
   system_store(ring->test_hold_worker, 1);
@@ -1453,6 +1465,16 @@ bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds t
     if (std::chrono::steady_clock::now() >= deadline) return false;
     std::this_thread::sleep_for(std::chrono::microseconds(50));
   }
+}
+
+bool persistent_ring_live(Runtime& runtime) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  return runtime.impl_->host_ring != nullptr;
+}
+std::uint32_t reduction_finalized_ticket(Runtime& runtime) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (!runtime.impl_->host_ring) throw std::logic_error("Reduction finalization trace requires a live ring");
+  return system_load(runtime.impl_->host_ring->test_sum_finalized_ticket);
 }
 void arm_command_observation(Runtime& runtime, std::uint32_t logical_index) {
   std::lock_guard lock_runtime_mutex(runtime.impl_->mutex);
