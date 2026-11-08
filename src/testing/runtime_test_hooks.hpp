@@ -10,7 +10,7 @@
 namespace cudmgkrnl { class Runtime; }
 
 namespace cudmgkrnl::detail::testing {
-constexpr std::size_t kCommandObservationSlots = 256;
+constexpr std::size_t kCommandObservationSlots = 1024;
 struct PublishedCommandObservation {
   std::uint32_t operation = 0;
   std::uint32_t ticket = 0;
@@ -22,6 +22,9 @@ struct PublishedCommandObservation {
 };
 struct WorkerCommandObservation {
   bool ready = false;
+  std::uint32_t record_sequence = 0;
+  std::uint32_t execution_phase = 0;
+  std::uint32_t logical_index = 0;
   std::uint32_t write_count = 0;
   std::uint32_t operation = 0;
   std::uint32_t ticket = 0;
@@ -37,6 +40,16 @@ struct WorkerCommandObservation {
   std::uint32_t first_output_after_bits = 0;
   std::uint32_t last_output_before_bits = 0;
   std::uint32_t last_output_after_bits = 0;
+  std::uint32_t dispatch_iteration = 0;
+  std::uint32_t logical_iteration = 0;
+};
+struct CtaProgressObservation {
+  std::uint32_t sequence = 0;
+  std::uint32_t phase = 0;
+  std::uint32_t ticket = 0;
+  std::uint32_t consumed = 0;
+  std::uint32_t dispatch_iteration = 0;
+  std::uint32_t logical_iteration = 0;
 };
 struct DispatcherObservation {
   std::uint32_t dispatch_count = 0;
@@ -48,6 +61,7 @@ struct DispatcherObservation {
   std::uint32_t kernel_state = 0;
   std::uint32_t exit_stage = 0;
   std::uint32_t exit_ctas = 0;
+  std::array<CtaProgressObservation, 8> cta_progress{};
 };
 struct CommandObservation {
   PublishedCommandObservation host;

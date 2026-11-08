@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -74,15 +75,20 @@ std::vector<float> output_values(std::size_t count) {
     std::fprintf(stderr,
         "DEVICE_WRITE slot=%zu op=%u ticket=%u elements=%llu logical_block=%u "
         "alpha_bits=0x%08x input=0x%llx output=0x%llx cta=%u thread=%u "
-        "writes=%u input_bits=0x%08x first_before=0x%08x first_after=0x%08x "
+        "seq=%u phase=%u index=%u writes=%u input_bits=0x%08x "
+        "first_before=0x%08x first_after=0x%08x "
         "last_before=0x%08x last_after=0x%08x\n",
         i, worker.operation, worker.ticket,
         static_cast<unsigned long long>(worker.element_count), worker.logical_block_size,
         worker.alpha_bits, static_cast<unsigned long long>(worker.input_pointer),
         static_cast<unsigned long long>(worker.output_pointer), worker.cta, worker.thread,
+        worker.record_sequence, worker.execution_phase, worker.logical_index,
         worker.write_count, worker.input_bits, worker.first_output_before_bits,
         worker.first_output_after_bits, worker.last_output_before_bits,
         worker.last_output_after_bits);
+    std::fprintf(stderr,
+        "DEVICE_ITERATIONS slot=%zu dispatch_iteration=%u logical_iteration=%u\n",
+        i, worker.dispatch_iteration, worker.logical_iteration);
     std::fprintf(stderr,
         "%s HOST_DEVICE_MATCH op=%u ticket=%u elements=%u alpha_bits=%u input_pointer=%u "
         "output_pointer=%u\n",
@@ -125,16 +131,21 @@ void print_observation(const char* label, const CommandObservation& observation)
     if (!worker.ready) continue;
     std::fprintf(stderr,
         "%s DEVICE slot=%zu op=%u ticket=%u elements=%llu block=%u alpha_bits=0x%08x "
-        "input=0x%llx output=0x%llx cta=%u thread=%u writes=%u input_bits=0x%08x "
+        "input=0x%llx output=0x%llx cta=%u thread=%u seq=%u phase=%u index=%u "
+        "writes=%u input_bits=0x%08x "
         "first_before=0x%08x first_after=0x%08x "
         "last_before=0x%08x last_after=0x%08x\n",
         label, i, worker.operation, worker.ticket,
         static_cast<unsigned long long>(worker.element_count), worker.logical_block_size,
         worker.alpha_bits, static_cast<unsigned long long>(worker.input_pointer),
         static_cast<unsigned long long>(worker.output_pointer), worker.cta, worker.thread,
+        worker.record_sequence, worker.execution_phase, worker.logical_index,
         worker.write_count, worker.input_bits, worker.first_output_before_bits,
         worker.first_output_after_bits, worker.last_output_before_bits,
         worker.last_output_after_bits);
+    std::fprintf(stderr,
+        "%s WORKER_ITERATIONS slot=%zu dispatch_iteration=%u logical_iteration=%u\n",
+        label, i, worker.dispatch_iteration, worker.logical_iteration);
     std::fprintf(stderr,
         "%s HOST_DEVICE_MATCH op=%u ticket=%u elements=%u alpha_bits=%u input_pointer=%u "
         "output_pointer=%u\n",
@@ -143,6 +154,15 @@ void print_observation(const char* label, const CommandObservation& observation)
         worker.alpha_bits == host.alpha_bits,
         worker.input_pointer == host.input_pointer,
         worker.output_pointer == host.output_pointer);
+  }
+  for (std::size_t i = 0; i < dispatcher.cta_progress.size(); ++i) {
+    const auto& cta = dispatcher.cta_progress[i];
+    if (cta.phase == 0) continue;
+    std::fprintf(stderr,
+        "%s CTA_PROGRESS cta=%zu phase=%u ticket=%u consumed=%u "
+        "dispatch_iteration=%u logical_iteration=%u\n",
+        label, i, cta.phase, cta.ticket, cta.consumed,
+        cta.dispatch_iteration, cta.logical_iteration);
   }
   std::fflush(stderr);
 }
@@ -238,6 +258,41 @@ void verify_one(std::uint32_t workers, std::size_t count, std::size_t observed_i
   drain_with_diagnostics(runtime, epoch, 1);
   const auto retired_observation =
       cudmgkrnl::detail::testing::read_command_observation(runtime, 1);
+  const auto observed_cta = (observed_index / 128) % workers;
+  const auto observed_thread = observed_index % 128;
+  const auto observation_slot = observed_cta * 128 + observed_thread;
+  const auto& worker_observation = retired_observation.workers[observation_slot];
+  bool all_ctas_retired = retired_observation.dispatcher.exit_ctas == workers;
+  for (std::uint32_t cta = 0; cta < workers; ++cta) {
+    const auto& progress = retired_observation.dispatcher.cta_progress[cta];
+    all_ctas_retired &= progress.phase == 10 && progress.consumed == 1;
+  }
+  const auto owner_base = observed_cta * 128 + observed_thread;
+  const auto expected_logical_iteration =
+      (observed_index - owner_base) / (workers * 128);
+  const auto& published_command = retired_observation.host;
+  const bool command_identity_matches = published_command.operation == 2 &&
+      published_command.ticket == 1 && published_command.element_count == count &&
+      published_command.logical_block_size == 128 &&
+      published_command.alpha_bits == std::bit_cast<std::uint32_t>(alpha) &&
+      published_command.input_pointer == worker_observation.input_pointer &&
+      published_command.output_pointer == worker_observation.output_pointer &&
+      worker_observation.operation == published_command.operation &&
+      worker_observation.ticket == 1 &&
+      worker_observation.element_count == count &&
+      worker_observation.logical_block_size == 128 &&
+      worker_observation.alpha_bits == published_command.alpha_bits &&
+      worker_observation.cta == observed_cta && worker_observation.thread == observed_thread;
+  const bool exact_once = command_identity_matches && worker_observation.ready &&
+      worker_observation.logical_index == observed_index &&
+      worker_observation.write_count == 1 && worker_observation.record_sequence == 1 &&
+      worker_observation.dispatch_iteration != 0 &&
+      worker_observation.logical_iteration == expected_logical_iteration &&
+      worker_observation.execution_phase == 2;
+  if (!exact_once || !all_ctas_retired) {
+    print_observation("REGRESSION_FAILURE", retired_observation);
+    throw std::runtime_error("focused dispatch did not execute the target exactly once and retire all CTAs");
+  }
   phase("after-drain-before-download");
   runtime.download(yh, actual.data(), count * sizeof(float));
   phase("after-download");

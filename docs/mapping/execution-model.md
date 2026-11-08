@@ -13,18 +13,20 @@ The Runtime ordinary path launches a conventional mapped CUDA kernel on its owne
 active epoch, the Runtime writes a tagged operation command to its existing bounded mapped ring.
 The already-resident dispatcher uses cooperative launch. Its grid leader acquire-observes the
 published ticket and selects the next command or collective exit. A cooperative grid rendezvous
-makes that decision visible to every CTA. Each CTA reads the same bounded ring slot and processes
-its strided logical indices. A grid rendezvous waits for every worker's output stores before the
-leader release-publishes completion; a second rendezvous prevents another CTA from beginning the
-next command before that publication. The host acquire-observes the ticket before settling
-submissions and releasing buffer pins. Multiple commands in an epoch use one dispatcher launch.
+makes that decision visible to every CTA. Each participant snapshots the decision fields. When the
+ticket is zero and exit is not selected, a second rendezvous acknowledges that every participant
+consumed the empty decision before the leader can reuse those fields for a later generation. Each
+CTA reads the same bounded ring slot and processes its strided logical indices. A grid rendezvous
+waits for every worker's output stores before the leader release-publishes completion; a second
+rendezvous prevents another CTA from beginning the next command before that publication. The host
+acquire-observes the ticket before settling submissions and releasing buffer pins. Multiple
+commands in an epoch use one dispatcher launch.
 
-This protocol description is the intended source-level ordering contract; it does not itself
-establish that an instrumented cooperative launch always progresses. PASS 06 added a focused
-Runtime-path SAXPY reproducer after Racecheck showed a numerical mismatch with zero reported
-hazards. A bounded repeat also stopped during `drain_epoch()` after command completion was observed.
-The discrepancy's cause remains unresolved, so the protocol above must not be read as sanitizer
-qualification. See the [PASS 06 investigation](../testing/pass06-racecheck-investigation.md).
+The empty-decision rendezvous repairs a dispatch-generation reuse gap found during PASS 07. A
+focused two-CTA Racecheck reproducer passed 20 bounded repetitions after the repair; this is finite
+device-specific evidence, not proof for all hardware or schedules. See the [PASS 07 invariants](../testing/pass07-synchronization-invariants.md),
+[control-flow investigation](../testing/pass07-control-flow-investigation.md), and
+[results](../testing/pass07-results.md).
 
 Runtime first validates the operation, Independent scope, geometry, scalar schema, handle owner and
 generation, and required buffer extent. It resolves the pointers internally and pins unique

@@ -49,11 +49,14 @@ CTest case runs two CTAs over 257 elements; invoke it directly with `--single CT
 same-epoch command prefixes, and the no-argument
 mode checks warp-boundary sizes plus repeated commands. Each case has phase output so an external
 process deadline can identify whether execution stopped during setup, wait, drain, or readback.
-Racecheck has reproduced numerical mismatches with zero reported hazards, and a separate
-instrumented run stopped during epoch drain. See the [PASS 06 investigation](testing/pass06-racecheck-investigation.md),
-[root-cause status](testing/pass06-root-cause.md), and [results](testing/pass06-results.md).
-The underlying discrepancy is not claimed fixed; do not use a passing isolated run as sanitizer
-qualification.
+PASS 06's mismatch and drain stall were traced in PASS 07 to an unacknowledged empty dispatch
+decision: the leader could reuse ticket/exit metadata before every participant had read the prior
+zero-ticket decision. The dispatcher now snapshots the decision once and acknowledges the empty
+path collectively before the next selection. The focused two-CTA Racecheck case passed 20 bounded
+repetitions after the repair. See the [PASS 07 invariants](testing/pass07-synchronization-invariants.md),
+[control-flow investigation](testing/pass07-control-flow-investigation.md), [root cause](testing/pass07-root-cause.md),
+and [results](testing/pass07-results.md). Finite runs qualify only the tested configuration; they
+do not prove race freedom for all devices or schedules.
 
 ## Build and invocation
 

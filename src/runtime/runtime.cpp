@@ -92,6 +92,9 @@ detail::testing::CommandObservation snapshot_command_ring(
     auto& destination = result.workers[i];
     destination.ready = system_load(source.ready) != 0;
     if (!destination.ready) continue;
+    destination.record_sequence = system_load(source.record_sequence);
+    destination.execution_phase = system_load(source.execution_phase);
+    destination.logical_index = system_load(source.logical_index);
     destination.write_count = system_load(source.write_count);
     result.worker_write_count += destination.write_count;
     destination.operation = system_load(source.operation);
@@ -111,6 +114,8 @@ detail::testing::CommandObservation snapshot_command_ring(
     destination.first_output_after_bits = system_load(source.first_output_after_bits);
     destination.last_output_before_bits = system_load(source.last_output_before_bits);
     destination.last_output_after_bits = system_load(source.last_output_after_bits);
+    destination.dispatch_iteration = system_load(source.dispatch_iteration);
+    destination.logical_iteration = system_load(source.logical_iteration);
   }
   const auto& source = ring->test_dispatcher_observation;
   auto& dispatcher = result.dispatcher;
@@ -123,8 +128,21 @@ detail::testing::CommandObservation snapshot_command_ring(
   dispatcher.kernel_state = system_load(ring->kernel_state);
   dispatcher.exit_stage = system_load(source.exit_stage);
   dispatcher.exit_ctas = 0;
-  for (const auto& progress : source.exit_cta_progress)
-    dispatcher.exit_ctas += system_load(progress);
+  for (std::size_t i = 0; i < dispatcher.cta_progress.size(); ++i) {
+    const auto& current = source.cta_progress[i];
+    auto& observed = dispatcher.cta_progress[i];
+    const auto sequence_before = system_load(current.sequence);
+    if (sequence_before & 1U) continue;
+    observed.sequence = sequence_before;
+    observed.phase = system_load(current.phase);
+    observed.ticket = system_load(current.ticket);
+    observed.consumed = system_load(current.consumed);
+    observed.dispatch_iteration = system_load(current.dispatch_iteration);
+    observed.logical_iteration = system_load(current.logical_iteration);
+    const auto sequence_after = system_load(current.sequence);
+    if (sequence_after != sequence_before || (sequence_after & 1U)) observed.phase = 0;
+    if (observed.phase >= 9) ++dispatcher.exit_ctas;
+  }
   return result;
 }
 #endif
@@ -1335,26 +1353,12 @@ void arm_command_observation(Runtime& runtime, std::uint32_t logical_index) {
   auto* ring = runtime.impl_->host_ring;
   if (!ring) throw std::logic_error("Command observation requires an active dispatcher");
   if (runtime.impl_->config.persistent_worker_ctas > detail::kTestObservationMaxCtas)
-    throw std::out_of_range("Command observation supports at most two resident CTAs");
+    throw std::out_of_range("Command observation exceeds its bounded eight-CTA trace");
   if (system_load(ring->published) != system_load(ring->completed))
     throw std::logic_error("Command observation must be armed with no outstanding command");
-  system_store(ring->test_observation_enabled, 0);
+  if (system_load(ring->test_observation_enabled) != 0)
+    throw std::logic_error("Command observation is one-shot for each epoch");
   system_store(ring->test_observed_index, logical_index);
-  system_store(ring->test_diagnostic_readers, 0);
-  for (auto& observation : ring->test_worker_observations) {
-    system_store(observation.ready, 0);
-    system_store(observation.write_count, 0);
-  }
-  auto& dispatcher = ring->test_dispatcher_observation;
-  system_store(dispatcher.dispatch_count, 0);
-  system_store(dispatcher.dispatch_ticket, 0);
-  system_store(dispatcher.dispatch_exit, 0);
-  system_store(dispatcher.published, 0);
-  system_store(dispatcher.completed, 0);
-  system_store(dispatcher.stop, 0);
-  system_store(dispatcher.kernel_state, system_load(ring->kernel_state));
-  system_store(dispatcher.exit_stage, 0);
-  for (auto& progress : dispatcher.exit_cta_progress) system_store(progress, 0);
   system_store(ring->test_observation_enabled, 1);
 }
 

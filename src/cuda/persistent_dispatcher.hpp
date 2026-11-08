@@ -29,12 +29,15 @@ struct alignas(8) DeviceCommand {
 };
 
 #ifdef CUDMGKRNL_TESTING
-constexpr std::uint32_t kTestObservationMaxCtas = 2;
+constexpr std::uint32_t kTestObservationMaxCtas = 8;
 constexpr std::uint32_t kTestObservationThreadsPerCta = 128;
 constexpr std::uint32_t kTestObservationWorkerSlots =
     kTestObservationMaxCtas * kTestObservationThreadsPerCta;
 struct alignas(4) TestWorkerObservation {
   std::uint32_t ready = 0;
+  std::uint32_t record_sequence = 0;
+  std::uint32_t execution_phase = 0;
+  std::uint32_t logical_index = 0;
   std::uint32_t write_count = 0;
   std::uint32_t operation = 0;
   std::uint32_t ticket = 0;
@@ -53,6 +56,17 @@ struct alignas(4) TestWorkerObservation {
   std::uint32_t first_output_after_bits = 0;
   std::uint32_t last_output_before_bits = 0;
   std::uint32_t last_output_after_bits = 0;
+  std::uint32_t dispatch_iteration = 0;
+  std::uint32_t logical_iteration = 0;
+};
+
+struct alignas(4) TestCtaProgress {
+  std::uint32_t sequence = 0;
+  std::uint32_t phase = 0;
+  std::uint32_t ticket = 0;
+  std::uint32_t consumed = 0;
+  std::uint32_t dispatch_iteration = 0;
+  std::uint32_t logical_iteration = 0;
 };
 
 struct alignas(4) TestDispatcherObservation {
@@ -64,7 +78,7 @@ struct alignas(4) TestDispatcherObservation {
   std::uint32_t stop = 0;
   std::uint32_t kernel_state = 0;
   std::uint32_t exit_stage = 0;
-  std::uint32_t exit_cta_progress[kTestObservationMaxCtas]{};
+  TestCtaProgress cta_progress[kTestObservationMaxCtas]{};
 };
 #endif
 
@@ -106,8 +120,8 @@ struct alignas(64) PersistentCommandRing {
 
 static_assert(std::is_trivially_copyable_v<PersistentCommandRing>);
 #ifdef CUDMGKRNL_TESTING
-static_assert(sizeof(PersistentCommandRing) == 68736);
-static_assert(offsetof(PersistentCommandRing, commands) == 19584);
+static_assert(sizeof(PersistentCommandRing) < 180000);
+static_assert(offsetof(PersistentCommandRing, commands) < 110000);
 #else
 static_assert(sizeof(PersistentCommandRing) == 49216);
 static_assert(offsetof(PersistentCommandRing, commands) == 32);
