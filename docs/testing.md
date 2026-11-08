@@ -266,6 +266,13 @@ The numbers above illustrate schema only; use a generated report for measurement
 - `tests/faults/recovery_tests.cpp` and `tests/faults/interleaving_tests.cpp` use the private `src/testing/` hooks through the test runtime only. They are part of `cudmgkrnl_runtime_gpu_tests`, which links `cudmgkrnl_runtime_test`.
 - Public E2E scenario registration remains explicit and ordered in `tests/e2e/scenarios/registry.cpp`. Domain implementations are separate translation units. E2E links only `cudmgkrnl_runtime`, and does not receive internal include directories or `CUDMGKRNL_TESTING`.
 
+PASS 09 adds `cudmgkrnl_reduction_gpu_tests`, a public-API physical GPU check for ordinary and
+resident SumFloat. It covers 33 input sizes through 1,048,576 elements and resident CTA candidates
+1/2/4/8/16/32/46/64, plus an AddFloat→SumFloat ordered sequence. Run it with
+`ctest --test-dir build/pass09-debug -R cudmgkrnl_reduction_gpu --output-on-failure`; the test is
+GPU-resource locked and has the Runtime timeout. The [PASS 09 results](mapping/pass09-results.md)
+records which broader sanitizer, fault, and stress checks remain unqualified.
+
 The seeded model body and PRNG are unchanged. A same-seed repeated run can still vary in selected operations when asynchronous completion is observed at a different point and changes the model's pending-handle filtering. This pre-existing reproducibility gap was observed during PASS04 and is documented in `docs/refactoring/pass04-test-inventory.md`; it was not changed as part of file organization.
 
 The performance scenario retains its original upload measurement closure, including the out-of-bounds download check inside the timed closure. Treat that boundary as the existing report contract until a separately scoped measurement change can update baseline comparisons.

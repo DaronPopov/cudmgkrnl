@@ -110,6 +110,16 @@ if(BUILD_TESTING)
   target_compile_definitions(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE CUDMGKRNL_TESTING=1)
   target_link_libraries(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cudmgkrnl_runtime_test)
   target_compile_features(cudmgkrnl_runtime_mapping_gpu_tests PRIVATE cxx_std_20)
+  add_executable(cudmgkrnl_reduction_gpu_tests
+    tests/mapping/reduction_test_main.cpp tests/mapping/reduction_tests.cpp)
+  target_include_directories(cudmgkrnl_reduction_gpu_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpu ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
+  target_compile_definitions(cudmgkrnl_reduction_gpu_tests PRIVATE CUDMGKRNL_TESTING=1)
+  target_link_libraries(cudmgkrnl_reduction_gpu_tests PRIVATE cudmgkrnl_runtime_test)
+  target_compile_features(cudmgkrnl_reduction_gpu_tests PRIVATE cxx_std_20)
+  add_test(NAME cudmgkrnl_reduction_gpu COMMAND cudmgkrnl_reduction_gpu_tests)
+  set_tests_properties(cudmgkrnl_reduction_gpu PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
   add_executable(cudmgkrnl_racecheck_reproducer tests/mapping/racecheck_reproducer.cpp)
   target_include_directories(cudmgkrnl_racecheck_reproducer PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)

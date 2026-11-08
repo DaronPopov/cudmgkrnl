@@ -26,7 +26,12 @@ the resident dispatcher selects the same body after taking its command copy. `sr
 the PASS 01 isolated raw-pointer experiment for low-level compatibility checks; it is not used by
 Runtime and is still explicitly experimental.
 
-The operation set is statically linked: AddFloat, SAXPY, and clamped affine. Registering another
+The independent mapped operation set is statically linked: SAXPY and clamped affine. AddFloat is
+the legacy elementwise Runtime operation. PASS 09 adds SumFloat as a separate collective reduction
+descriptor and device command; it does not claim IndependentContext semantics. Its fixed bounded
+double partial array is owned by the existing persistent command ring. See the
+[PASS 09 contract](pass09-reduction-contract.md) and [design](pass09-reduction-design.md).
+Registering another
 operation requires adding a stable `DeviceOperation`, a typed payload member, public validation and
 binding, a shared device body, and a dispatch case. No dynamic registration or binary adaptation is
 provided.
@@ -36,9 +41,10 @@ The MAPPER PASS 02 ring protocol changed from a 32-byte AddFloat-only command (`
 count + 32-byte argument union`). The union is 32 bytes because clamped affine carries two pointers
 and four scalars; AddFloat and SAXPY use smaller members. `DeviceCommand` remains 48 bytes and
 8-byte aligned in PASS 03. The ring now adds a 32-bit idle backoff setting and two 32-bit grid
-dispatch fields before the command array. Production command-array offset is 32 bytes and the
-production ring remains 49,216 bytes due to its 64-byte alignment. Test builds add four CTA-delay
-fields: command-array offset becomes 72 bytes and test ring size is 49,280 bytes. Before PASS 03,
+dispatch fields before the command array. Production command-array offset is 32 bytes. PASS 09 adds
+1024 double CTA partial slots after the command array, making the production ring 57,408 bytes.
+Test builds add four CTA-delay fields: command-array offset becomes 72 bytes and the ring remains
+below the 180,000-byte compile-time bound. Before PASS 03,
 production/test command-array offsets were 24/48 bytes and both ring sizes were 49,216 bytes. This
 is another internal protocol revision; it is not byte-for-byte ABI preservation. Shared host/device
 layout assertions cover field offsets, command size/alignment, and both production/test ring sizes.

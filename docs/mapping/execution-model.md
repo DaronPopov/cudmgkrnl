@@ -43,6 +43,14 @@ convergence, shared-memory bounds, race freedom, or safety of raw CUDA primitive
 ordering and execution barriers remain distinct CUDA concepts. No shared-memory virtualization,
 warp coordination contract, dynamic parallelism, or arbitrary CUDA kernel adaptation is supported.
 
+`mapping::SumFloatDescriptor` is a distinct collective command. Ordinary execution launches a
+single 128-thread reduction block. Resident execution accumulates per-thread values in double,
+reduces each CTA through warp shuffles/shared memory, publishes one partial per CTA in Runtime-owned
+ring storage, and uses a cooperative grid rendezvous before the leader combines partials and writes
+the scalar result. The existing work-completion barrier follows this write before completed-ticket
+publication. All resident CTAs participate even when they own no input elements. The reduction
+does not reuse IndependentContext semantics; see the [PASS 09 design](pass09-reduction-design.md).
+
 The cooperative resident grid occupies the Runtime-owned stream while active. Buffer allocation,
 transfer, release, and ordinary stream synchronization remain unavailable until it drains. If a
 wait/query/drain fails or times out, Runtime retains the command mapping and allocation pins until

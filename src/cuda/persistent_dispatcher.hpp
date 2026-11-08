@@ -9,13 +9,14 @@ namespace cudmgkrnl::detail {
 
 constexpr std::uint32_t kPersistentRingCapacity = 1024;
 
-enum class DeviceOperation : std::uint32_t { AddFloat = 1, Saxpy = 2, ClampedAffine = 3 };
+enum class DeviceOperation : std::uint32_t { AddFloat = 1, Saxpy = 2, ClampedAffine = 3, SumFloat = 4 };
 
 struct AddFloatArguments { const float* input_a; const float* input_b; float* output; };
 struct SaxpyArguments { const float* input; float* output; float alpha; };
 struct ClampedAffineArguments {
   const float* input; float* output; float scale; float bias; float lower; float upper;
 };
+struct SumFloatArguments { const float* input; float* output; };
 
 struct alignas(8) DeviceCommand {
   DeviceOperation operation;
@@ -25,6 +26,7 @@ struct alignas(8) DeviceCommand {
     AddFloatArguments add_float;
     SaxpyArguments saxpy;
     ClampedAffineArguments clamped_affine;
+    SumFloatArguments sum_float;
   } arguments;
 };
 
@@ -116,6 +118,9 @@ struct alignas(64) PersistentCommandRing {
   TestDispatcherObservation test_dispatcher_observation{};
 #endif
   DeviceCommand commands[kPersistentRingCapacity]{};
+  // Fixed bounded CTA partials; lifetime is the ring lifetime and therefore
+  // extends through confirmed cooperative-kernel retirement.
+  alignas(16) double reduction_partials[kPersistentRingCapacity]{};
 };
 
 static_assert(std::is_trivially_copyable_v<PersistentCommandRing>);
@@ -123,7 +128,7 @@ static_assert(std::is_trivially_copyable_v<PersistentCommandRing>);
 static_assert(sizeof(PersistentCommandRing) < 180000);
 static_assert(offsetof(PersistentCommandRing, commands) < 110000);
 #else
-static_assert(sizeof(PersistentCommandRing) == 49216);
+static_assert(sizeof(PersistentCommandRing) == 57408);
 static_assert(offsetof(PersistentCommandRing, commands) == 32);
 #endif
 

@@ -49,6 +49,9 @@ __device__ inline void execute_device_command(const DeviceCommand& command,
       ClampedAffineBody{}(ctx, a.input, a.output, a.scale, a.bias, a.lower, a.upper);
       break;
     }
+    case DeviceOperation::SumFloat:
+      // SumFloat is a collective dispatcher operation, handled separately.
+      break;
   }
 }
 

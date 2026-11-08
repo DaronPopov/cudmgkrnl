@@ -422,6 +422,12 @@ the public contract against a small independent model and reports seed, operatio
 outcome, exception, epoch generation, model labels, and recent operation history. The CPU AddFloat
 oracle reports the first mismatch; it never validates output using another GPU operation.
 
+PASS 09 adds the collective `mapping::SumFloatDescriptor` to the same Runtime authority and bounded
+resident ring. The ordinary path uses the Runtime stream; the cooperative path stores per-CTA double
+partials in ring-owned bounded storage and commits one scalar before normal ticket completion. The
+reduction contract and synchronization ordering are documented in
+[pass09-reduction-design.md](mapping/pass09-reduction-design.md).
+
 Unexpected scenario failures are fail-fast: after recording the failure, the runner does not start
 another GPU scenario in that process. This is conservative because a public CUDA error can leave
 device completion uncertain. Runtime cleanup remains governed by the PASS 06/07 retention rules;

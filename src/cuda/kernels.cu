@@ -1,6 +1,7 @@
 #include <cuda_runtime.h>
 #include "persistent_dispatcher.hpp"
 #include "mapped_operations.cuh"
+#include "reduction.cuh"
 
 #include <cstddef>
 
@@ -18,6 +19,11 @@ __global__ void mapped_kernel(DeviceCommand command) {
   if (index < command.element_count) execute_device_command(command, index);
 }
 
+__global__ void sum_float_kernel(const float* input, float* output, std::uint64_t count) {
+  const auto partial = sum_float_block(input, count, threadIdx.x, blockDim.x);
+  if (threadIdx.x == 0) output[0] = static_cast<float>(partial);
+}
+
 }  // namespace
 
 void launch_add_kernel(cudaStream_t stream, const float* a, const float* b, float* output,
@@ -32,6 +38,11 @@ void launch_mapped_kernel(cudaStream_t stream, DeviceCommand command) {
   const auto blocks = static_cast<unsigned int>(command.element_count / threads +
                                                (command.element_count % threads != 0));
   mapped_kernel<<<blocks, threads, 0, stream>>>(command);
+}
+
+void launch_sum_float_kernel(cudaStream_t stream, const float* input, float* output,
+                             std::uint64_t count) {
+  sum_float_kernel<<<1, 128, 0, stream>>>(input, output, count);
 }
 
 }  // namespace cudmgkrnl::detail

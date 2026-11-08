@@ -1,5 +1,6 @@
 #include "cudmgkrnl/runtime.hpp"
 #include "cudmgkrnl/mapping/workload.hpp"
+#include "cudmgkrnl/mapping/reduction.hpp"
 #include "cuda/persistent_dispatcher.hpp"
 #include "execution/epoch_history.hpp"
 #include "execution/submission_records.hpp"
@@ -31,6 +32,7 @@ namespace cudmgkrnl {
 namespace detail {
 void launch_add_kernel(cudaStream_t, const float*, const float*, float*, std::size_t);
 void launch_mapped_kernel(cudaStream_t, DeviceCommand);
+void launch_sum_float_kernel(cudaStream_t, const float*, float*, std::uint64_t);
 #ifdef CUDMGKRNL_TESTING
 void launch_probe_kernel(cudaStream_t, const float*, float*, std::size_t);
 #endif
@@ -664,6 +666,110 @@ SubmissionHandle Runtime::submit(EpochHandle epoch,
 
 SubmissionHandle Runtime::submit(EpochHandle epoch, const WorkloadDescriptor& workload) {
   return submit_impl(workload, &epoch);
+}
+
+SubmissionHandle Runtime::submit(const mapping::SumFloatDescriptor& workload) {
+  return submit_sum_float_impl(workload, nullptr);
+}
+
+SubmissionHandle Runtime::submit(EpochHandle epoch, const mapping::SumFloatDescriptor& workload) {
+  return submit_sum_float_impl(workload, &epoch);
+}
+
+SubmissionHandle Runtime::submit_sum_float_impl(const mapping::SumFloatDescriptor& workload,
+                                                 const EpochHandle* required_epoch) {
+  if (workload.element_count == 0) throw std::invalid_argument("SumFloat requires at least one element");
+  if (workload.element_count > kMaxAddElements ||
+      workload.element_count > std::numeric_limits<std::size_t>::max() / sizeof(float))
+    throw std::out_of_range("SumFloat exceeds the bounded element range");
+  if (!workload.input.valid() || !workload.output.valid())
+    throw std::invalid_argument("SumFloat is missing a buffer handle");
+  const auto input_bytes = static_cast<std::size_t>(workload.element_count) * sizeof(float);
+  auto lock = lock_runtime_mutex(impl_->mutex);
+  if (!impl_->admitted) throw std::logic_error("SumFloat submission requires Running state");
+  impl_->require_transfers_confirmed();
+  if (required_epoch) {
+    if (!required_epoch->valid()) throw std::invalid_argument("Invalid epoch handle");
+    if (required_epoch->owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
+    const auto* epoch = impl_->epochs.find(required_epoch->generation_);
+    if (!epoch) throw std::logic_error("Stale or expired epoch handle");
+    if (epoch != impl_->epochs.current() || epoch->state != EpochState::Active)
+      throw std::logic_error("Epoch is not the active submission authority");
+  }
+  const auto dispatcher_state = impl_->dispatcher_state();
+  if (!required_epoch && (dispatcher_state == DispatcherState::Starting ||
+      dispatcher_state == DispatcherState::Draining || dispatcher_state == DispatcherState::Failed))
+    throw std::logic_error("Persistent dispatcher is not accepting submissions");
+  if (required_epoch && dispatcher_state != DispatcherState::Active)
+    throw std::logic_error("Epoch is not Active");
+  const bool persistent = dispatcher_state == DispatcherState::Active;
+  const auto epoch_generation = persistent ? impl_->epochs.current()->generation : 0;
+  if (persistent && epoch_generation != impl_->ring_epoch_generation)
+    throw std::logic_error("Active epoch does not own the persistent command ring");
+  if (impl_->queue.size() >= impl_->config.submission_capacity)
+    throw std::length_error("Workload submission queue is full");
+  if (persistent && system_load(impl_->host_ring->published) == std::numeric_limits<std::uint32_t>::max())
+    throw std::overflow_error("Persistent command sequence exhausted; drain and reactivate dispatcher");
+  auto lookup = [&](BufferHandle handle, std::size_t minimum, const char* message) -> Impl::Slot& {
+    if (handle.owner_ != impl_->identity) throw std::invalid_argument("SumFloat buffer belongs to another runtime");
+    if (handle.slot_ >= impl_->slots.size()) throw std::out_of_range("Unknown SumFloat buffer slot");
+    auto& slot = impl_->slots[handle.slot_];
+    if (slot.status != Impl::Status::live || slot.generation != handle.generation_ ||
+        !slot.allocation.exists() || slot.allocation.free_enqueued())
+      throw std::logic_error("SumFloat references a stale or unavailable buffer");
+    if (slot.size < minimum) throw std::out_of_range(message);
+    if (slot.in_flight == std::numeric_limits<std::size_t>::max())
+      throw std::overflow_error("Buffer submission reference count overflow");
+    return slot;
+  };
+  auto& input = lookup(workload.input, input_bytes, "SumFloat input is too small");
+  auto& output = lookup(workload.output, sizeof(float), "SumFloat output must hold one float");
+  if (workload.input.slot_ == workload.output.slot_ && workload.input.generation_ == workload.output.generation_)
+    throw std::invalid_argument("SumFloat input and output must not alias");
+  check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+  const auto record_index = impl_->submissions.acquire_reusable();
+  auto& record = impl_->submissions.at(record_index);
+  record.references_held = true;
+  record.status = SubmissionState::Submitted;
+  record.workload = {};
+  record.mapped_workload = {};
+  record.mapped = false;
+  record.references = {workload.input, workload.output, BufferHandle{}};
+  record.reference_count = 2;
+  record.error.clear();
+  record.persistent = persistent;
+  record.epoch_generation = epoch_generation;
+  record.persistent_ticket = 0;
+  ++input.in_flight;
+  ++output.in_flight;
+  record.status = SubmissionState::Admitted;
+  impl_->queue.push_back(record_index);
+  record.status = SubmissionState::Executing;
+  if (persistent) {
+    const auto ticket = system_load(impl_->host_ring->published) + 1;
+    const auto slot_index = (ticket - 1) % impl_->host_ring->capacity;
+    detail::DeviceCommand command{};
+    command.operation = detail::DeviceOperation::SumFloat;
+    command.logical_block_size = 128;
+    command.element_count = workload.element_count;
+    command.arguments.sum_float = {static_cast<const float*>(input.allocation.data()),
+                                   static_cast<float*>(output.allocation.data())};
+    impl_->host_ring->commands[slot_index] = command;
+    record.persistent_ticket = ticket;
+    system_store(impl_->host_ring->published, ticket);
+    ++impl_->commands_published;
+    ++impl_->epochs.current()->commands_admitted;
+  } else {
+    detail::launch_sum_float_kernel(impl_->stream, static_cast<const float*>(input.allocation.data()),
+                                    static_cast<float*>(output.allocation.data()), workload.element_count);
+    const auto launch_error = cudaGetLastError();
+    if (launch_error != cudaSuccess) {
+      record.status = SubmissionState::Failed;
+      record.error = cudaGetErrorString(launch_error);
+    }
+  }
+  return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
+                          impl_->identity, epoch_generation);
 }
 
 SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,

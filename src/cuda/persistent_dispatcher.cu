@@ -1,5 +1,6 @@
 #include "persistent_dispatcher.hpp"
 #include "mapped_operations.cuh"
+#include "reduction.cuh"
 
 #include <cuda/atomic>
 #include <cooperative_groups.h>
@@ -248,6 +249,39 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
                          diagnostic_dispatch_iteration, 0);
     std::uint64_t diagnostic_logical_iteration = 0;
 #endif
+    if (command.operation == DeviceOperation::SumFloat) {
+      const auto first = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+      const auto reduction_stride = static_cast<std::uint64_t>(gridDim.x) * blockDim.x;
+      const auto partial = sum_float_block(command.arguments.sum_float.input,
+                                           command.element_count, first, reduction_stride);
+#ifdef CUDMGKRNL_TESTING
+      if (threadIdx.x == 0) {
+        cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_worker);
+        cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> release(ring->test_release_worker);
+        cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> waiting(ring->test_worker_waiting);
+        if (hold.load(cuda::memory_order_acquire) != 0 && ring->test_worker_cta == blockIdx.x) {
+          waiting.store(1, cuda::memory_order_release);
+          while (release.load(cuda::memory_order_acquire) == 0) __nanosleep(1000);
+        }
+      }
+#endif
+      if (threadIdx.x == 0) {
+        cuda::atomic_ref<double, cuda::thread_scope_system> destination(
+            ring->reduction_partials[blockIdx.x]);
+        destination.store(partial, cuda::memory_order_release);
+      }
+      // All CTAs publish one partial before the leader reads any contribution.
+      grid.sync();
+      if (leader) {
+        double total = 0.0;
+        for (std::uint32_t cta = 0; cta < gridDim.x; ++cta) {
+          cuda::atomic_ref<double, cuda::thread_scope_system> source(
+              ring->reduction_partials[cta]);
+          total += source.load(cuda::memory_order_acquire);
+        }
+        command.arguments.sum_float.output[0] = static_cast<float>(total);
+      }
+    } else {
     const std::uint64_t stride = static_cast<std::uint64_t>(gridDim.x) * blockDim.x;
     for (std::uint64_t i = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
          i < command.element_count; i += stride
@@ -280,6 +314,7 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
         observe_worker_result(ring, command, i, observation_slot,
                               diagnostic_worker_write_count);
 #endif
+    }
     }
 #ifdef CUDMGKRNL_TESTING
     observe_cta_progress(ring, kTestPhaseBeforeWorkBarrier, ticket, consumed,
