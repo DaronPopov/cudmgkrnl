@@ -9,7 +9,20 @@ namespace cudmgkrnl::detail {
 
 constexpr std::uint32_t kPersistentRingCapacity = 1024;
 
-enum class DeviceOperation : std::uint32_t { AddFloat = 1, Saxpy = 2, ClampedAffine = 3, SumFloat = 4 };
+enum class DeviceOperation : std::uint32_t {
+  AddFloat = 1, Saxpy = 2, ClampedAffine = 3, SumFloat = 4, RegisteredIndependent = 5
+};
+
+using IndependentDeviceEntry = void (*)(std::uint64_t logical_index,
+                                        std::uint32_t logical_block_size,
+                                        const unsigned char* payload);
+constexpr std::size_t kIndependentPayloadBytes = 128;
+constexpr std::size_t kIndependentPayloadAlignment = 16;
+
+struct alignas(16) IndependentKernelArguments {
+  IndependentDeviceEntry entry;
+  alignas(kIndependentPayloadAlignment) unsigned char payload[kIndependentPayloadBytes];
+};
 
 struct AddFloatArguments { const float* input_a; const float* input_b; float* output; };
 struct SaxpyArguments { const float* input; float* output; float alpha; };
@@ -18,7 +31,7 @@ struct ClampedAffineArguments {
 };
 struct SumFloatArguments { const float* input; float* output; };
 
-struct alignas(8) DeviceCommand {
+struct alignas(16) DeviceCommand {
   DeviceOperation operation;
   std::uint32_t logical_block_size;
   std::uint64_t element_count;
@@ -27,6 +40,7 @@ struct alignas(8) DeviceCommand {
     SaxpyArguments saxpy;
     ClampedAffineArguments clamped_affine;
     SumFloatArguments sum_float;
+    IndependentKernelArguments independent;
   } arguments;
 };
 
@@ -85,11 +99,13 @@ struct alignas(4) TestDispatcherObservation {
 #endif
 
 static_assert(std::is_trivially_copyable_v<DeviceCommand>);
-static_assert(alignof(DeviceCommand) == 8 && sizeof(DeviceCommand) == 48);
+static_assert(alignof(DeviceCommand) == 16 && sizeof(DeviceCommand) == 160);
 static_assert(offsetof(DeviceCommand, operation) == 0);
 static_assert(offsetof(DeviceCommand, logical_block_size) == 4);
 static_assert(offsetof(DeviceCommand, element_count) == 8);
 static_assert(offsetof(DeviceCommand, arguments) == 16);
+static_assert(offsetof(IndependentKernelArguments, payload) == 16);
+static_assert(sizeof(IndependentKernelArguments) == 144);
 
 struct alignas(64) PersistentCommandRing {
   alignas(4) std::uint32_t published = 0;
@@ -127,10 +143,10 @@ struct alignas(64) PersistentCommandRing {
 
 static_assert(std::is_trivially_copyable_v<PersistentCommandRing>);
 #ifdef CUDMGKRNL_TESTING
-static_assert(sizeof(PersistentCommandRing) < 180000);
-static_assert(offsetof(PersistentCommandRing, commands) < 110000);
+static_assert(sizeof(PersistentCommandRing) < 300000);
+static_assert(offsetof(PersistentCommandRing, commands) < 200000);
 #else
-static_assert(sizeof(PersistentCommandRing) == 57408);
+static_assert(sizeof(PersistentCommandRing) == 172096);
 static_assert(offsetof(PersistentCommandRing, commands) == 32);
 #endif
 

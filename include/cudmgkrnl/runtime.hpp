@@ -201,6 +201,9 @@ class Runtime {
   [[nodiscard]] SubmissionHandle submit(EpochHandle epoch,
                                         const mapping::SumFloatDescriptor& workload);
   template <class Body, class... Arguments>
+  void register_kernel(const mapping::KernelDescriptor<Body>& kernel,
+                       Arguments... arguments);
+  template <class Body, class... Arguments>
   [[nodiscard]] SubmissionHandle submit(const mapping::KernelDescriptor<Body>& kernel,
                                         const mapping::LogicalGeometry& geometry,
                                         Arguments... arguments);
@@ -253,6 +256,11 @@ class Runtime {
                                       void* const* resolved_buffers,
                                       std::uint64_t work_items,
                                       std::uint32_t logical_block_size) noexcept;
+  using KernelEntryResolver = int (*)(int device_id, void* destination,
+                                      std::size_t destination_size) noexcept;
+  using KernelArgumentPacker = void (*)(const void* host_arguments,
+                                        void* const* resolved_buffers,
+                                        unsigned char* destination) noexcept;
   [[nodiscard]] SubmissionHandle submit_impl(const WorkloadDescriptor& workload,
                                              const EpochHandle* required_epoch);
   [[nodiscard]] SubmissionHandle submit_mapped_impl(
@@ -260,11 +268,16 @@ class Runtime {
   [[nodiscard]] SubmissionHandle submit_sum_float_impl(
       const mapping::SumFloatDescriptor& workload, const EpochHandle* required_epoch);
   [[nodiscard]] SubmissionHandle submit_kernel_impl(
-      std::uint64_t work_items, std::uint32_t logical_block_size,
+      const void* registration_key, std::uint64_t work_items,
+      std::uint32_t logical_block_size,
       const BufferHandle* handles, const std::size_t* element_sizes,
       const AccessMode* access_modes, std::size_t binding_count,
       const void* host_arguments, std::size_t argument_size,
-      std::size_t argument_alignment, KernelLaunchFunction launch);
+      std::size_t argument_alignment, KernelLaunchFunction launch,
+      KernelEntryResolver resolve_entry, KernelArgumentPacker pack_arguments);
+  void register_kernel_impl(const void* registration_key,
+                            KernelEntryResolver resolve_entry,
+                            std::size_t entry_size);
 };
 
 }  // namespace cudmgkrnl

@@ -52,6 +52,10 @@ __device__ inline void execute_device_command(const DeviceCommand& command,
     case DeviceOperation::SumFloat:
       // SumFloat is a collective dispatcher operation, handled separately.
       break;
+    case DeviceOperation::RegisteredIndependent:
+      command.arguments.independent.entry(logical_index, command.logical_block_size,
+                                           command.arguments.independent.payload);
+      break;
   }
 }
 

@@ -3,11 +3,10 @@
 ## Findings
 
 The design is an extension of the current Runtime, not a new launch service. The public Runtime
-already owns the stream, memory pool, opaque generation-checked buffers, bounded submission records,
-the persistent command ring and epoch retirement. PASS 02 adds `include/cudmgkrnl/kernel.hpp` for
-typed, compile-time registered ordinary kernels. Built-in operations continue to use their existing
-operation-specific paths, and the separate experimental mapped launcher continues to use raw device
-pointers outside Runtime ownership.
+owns the stream, memory pool, opaque generation-checked buffers, bounded submission records, the
+persistent command ring and epoch retirement. PASS 02 added typed ordinary kernels. PASS 05 uses
+the same body through the production persistent dispatcher after explicit per-Runtime registration.
+Built-in operations and the separate raw-pointer mapping experiment retain their existing paths.
 
 The ordinary mapped and resident built-ins share `SaxpyBody` and `ClampedAffineBody` through
 `mapped_operations.cuh`, but the Runtime converts typed descriptors into a `DeviceCommand`
@@ -23,7 +22,7 @@ switches.
 |---|---|---|
 | Compile-time body + ordinary launch template | Instantiate a typed `__global__` adapter in the developer's CUDA translation unit. Runtime invokes a host launcher thunk on its own stream after admission. | Recommended for ordinary execution. Fits C++ templates, typed arguments and the existing stream lifecycle. Does not solve resident dispatch alone. |
 | Compile-time central operation table/switch | Add every body to a generated template table or switch compiled into the resident kernel. | Rejected as the primary extension mechanism. A hand-maintained central table still changes for every kernel; code generation would add another registration/build system. It is acceptable only as a temporary diagnostic. |
-| Device-callable function pointer | Compile a typed body wrapper as `__device__` code and have the resident kernel indirectly call it with a generic invocation pack. | Selected for the first resident Independent adapter. Pass04 qualifies it in an isolated cooperative probe on CUDA 13.4.92 / sm_86, including separate `.cu` objects, static archives, final device link, host acquisition of device entry addresses, mapped command transport and sanitizer checks. Production Runtime integration remains unqualified and is Pass05 work. |
+| Device-callable function pointer | Compile a typed body wrapper as `__device__` code and have the resident kernel indirectly call it with a generic invocation pack. | Selected. Pass04 qualified pointer acquisition, transport and indirect invocation in isolation; Pass05 qualified the generic branch in the production cooperative dispatcher on CUDA 13.4.92 / sm_86. The Runtime resolves pointers before epoch activation and commands still use the production ticket/completion protocol. |
 | Runtime module loading/PTX JIT | Load a separately compiled module and resolve a device entry at runtime. | Rejected for this phase. It creates module lifetime, code identity, relocation, versioning and registration questions that the current executable-local static runtime does not need. Revisit only for an explicit dynamic plugin requirement. |
 
 ### `__global__` and `__device__` boundary
@@ -37,17 +36,18 @@ not proposed.
 
 ### Device linking requirements
 
-The current `CMakeLists.txt` sets CUDA C++20 and explicit architecture targets (default `86`) but does
-not enable `CUDA_SEPARABLE_COMPILATION` or device LTO. Its runtime CUDA sources are compiled into a
-static library with the built-in dispatcher and kernels. A client-provided device entrypoint
+The current `CMakeLists.txt` sets CUDA C++20 and explicit architecture targets (default `86`). The
+production Runtime static targets use `CUDA_SEPARABLE_COMPILATION ON` and defer device symbol
+resolution. A client-provided device entrypoint
 indirectly called by the dispatcher crosses CUDA translation units and needs relocatable device
 code plus a final device-link step that includes both the runtime and client device objects. The
 build must defer device linking for the static runtime archive and resolve device symbols in the
 final executable; the consumer target also needs CUDA device-link participation. Pass04 demonstrates
 this topology in an isolated target: both CUDA static archives use `CUDA_SEPARABLE_COMPILATION ON`
 and `CUDA_RESOLVE_DEVICE_SYMBOLS OFF`, while the final CUDA-aware executable uses separable
-compilation and `CUDA_RESOLVE_DEVICE_SYMBOLS ON`, targeting configured architecture 86. This is
-probe evidence; production Runtime target properties remain unchanged.
+compilation and `CUDA_RESOLVE_DEVICE_SYMBOLS ON`, targeting configured architecture 86. Pass05
+applies the same archive/final-executable topology to the production Runtime and its client tests.
+Debug and Release executables both completed final device linking in clean build directories.
 
 No assumption is made that an ordinary host function pointer is callable on the device. The resident
 command field must carry a valid device function pointer value or a bounded table index whose table
@@ -55,20 +55,24 @@ contains such pointers. The probe uses a device entry pointer plus a fixed, 16-b
 argument payload. Host code obtains entry values with `cudaMemcpyFromSymbol` from device variables
 initialized to `__device__` function addresses; it never casts host function pointers. It copies the
 entry into mapped ring memory, and the dispatcher records the observed bits for host comparison.
-This worked for two entries in the tested executable/device lifetime. Multi-device/context
-association and portability to other architectures remain unqualified.
+The Runtime performs `cudaMemcpyFromSymbol` during explicit registration, before launching the
+persistent grid, and stores the result in a bounded 64-entry per-Runtime table associated with its
+configured device. Resident submit looks up that type key and never accepts an address from the
+caller. Multi-device/context association beyond one Runtime per selected device, unloading/reloading
+device images, and portability to other architectures remain unqualified.
 
 ## Isolated experiment and evidence
 
-The repository probe is under `tests/kernel_api/resident_probe/`. It links the production
+The PASS04 feasibility probe is under `tests/kernel_api/resident_probe/`. It links the production
 `cudmgkrnl_runtime` archive, a separately compiled dispatcher `.cu` archive, and a client `.cu`
 archive into a CUDA-aware CXX executable. The client defines two device bodies and exports actual
 device entrypoint addresses with `cudaMemcpyFromSymbol`. Both are invoked indirectly by a cooperative
 multi-CTA persistent kernel after publication in mapped memory. The different packs include an
 80-byte / 16-byte-aligned pack containing seven distinct input pointers, one output pointer, and two
-scalars. Detailed commands and results are in [PASS 04 results](pass04-results.md). The probe does
-not establish production adapter correctness, multi-device pointer validity, or arbitrary CUDA
-feature support in Independent bodies.
+scalars. Detailed commands and results are in [PASS 04 results](pass04-results.md). PASS04 did not
+establish production adapter correctness; PASS05 tests the actual dispatcher call site. Neither
+pass qualifies multi-device pointer validity or arbitrary CUDA feature support in Independent bodies.
+See [PASS 05 results](pass05-results.md).
 
 ## Existing geometry and synchronization evidence
 
@@ -163,9 +167,8 @@ coverage does not prove correctness for all user kernels or schedules.
   or command decoding error must fail admission before publication where detectable; errors after
   publication retain references until existing recovery confirms retirement.
 
-Primary unresolved risks are device entrypoint pointer acquisition/transport, device-link behavior
-for the static runtime archive plus arbitrary client CUDA objects, generic pack ABI stability,
-cross-CTA timing/race behavior of developer bodies, and sustained resident execution when user code
-has unbounded or divergent work. The initial contract bounds dimensions and forbids barriers but
-cannot preempt a body that loops forever; the existing runtime already cannot preempt a running GPU
-command. Keep resident submission opt-in by active epoch and qualify controlled bodies first.
+Remaining risks include CUDA toolchain/architecture portability, executable/device-image lifetime
+changes outside Runtime control, and developer bodies with races, unbounded loops or unsupported
+CUDA operations. The Independent contract forbids barriers but cannot sandbox device code or preempt
+a body that loops forever. Runtime registration is fixed at 64 typed body/argument specializations
+per Runtime; expanding that table or adding dynamic unload/reload semantics needs separate design.

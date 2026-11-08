@@ -1,12 +1,15 @@
 #include "cudmgkrnl/kernel.hpp"
+#include "cudmgkrnl/mapping/reduction.hpp"
 
 #include <cuda_runtime.h>
 
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -416,13 +419,6 @@ void run_api_cases() {
   for (const auto handle : eight_handles) runtime.release(handle);
   runtime.release(eight_output);
 
-  const auto epoch = runtime.begin_epoch();
-  expect_rejection<std::logic_error>([&] {
-    (void)runtime.submit(shift, geometry, cudmgkrnl::read<float>(input_handle),
-                         cudmgkrnl::write<float>(output_handle), cudmgkrnl::scalar(shift_value));
-  }, "ordinary registered submission during persistent epoch");
-  runtime.drain_epoch(epoch);
-
   const auto released = runtime.allocate(count * sizeof(float));
   runtime.release(released);
   expect_rejection<std::logic_error>([&] {
@@ -435,6 +431,186 @@ void run_api_cases() {
   runtime.shutdown();
   foreign_runtime.release(foreign_handle);
   foreign_runtime.shutdown();
+}
+
+void run_resident_api_cases(std::uint32_t ctas) {
+  constexpr std::size_t count = 1003;
+  Runtime runtime({0, {}, 16, ctas});
+  runtime.start();
+  Runtime foreign_runtime;
+  foreign_runtime.start();
+  std::vector<float> input(count), output(count, -77.0F), observed(count);
+  for (std::size_t i = 0; i < count; ++i)
+    input[i] = static_cast<float>(static_cast<int>(i % 53) - 26) * 0.125F;
+  const auto input_handle = runtime.allocate(count * sizeof(float));
+  const auto output_handle = runtime.allocate(count * sizeof(float));
+  const auto undersized_handle = runtime.allocate((count - 1) * sizeof(float));
+  const auto foreign_handle = foreign_runtime.allocate(count * sizeof(float));
+  const auto builtin_output = runtime.allocate(count * sizeof(float));
+  const auto duplicate_output = runtime.allocate(count * sizeof(float));
+  const auto sum_output = runtime.allocate(sizeof(float));
+  runtime.upload(input_handle, input.data(), count * sizeof(float));
+  runtime.upload(output_handle, output.data(), count * sizeof(float));
+  std::array<BufferHandle, 7> eight_handles{};
+  std::array<std::vector<float>, 7> eight_inputs{};
+  for (std::size_t binding = 0; binding < eight_handles.size(); ++binding) {
+    eight_inputs[binding].resize(count);
+    for (std::size_t i = 0; i < count; ++i)
+      eight_inputs[binding][i] = static_cast<float>(static_cast<int>((i + 7 * binding) % 41) - 20) *
+                                 (0.125F + static_cast<float>(binding) * 0.03125F);
+    eight_handles[binding] = runtime.allocate(count * sizeof(float));
+    runtime.upload(eight_handles[binding], eight_inputs[binding].data(), count * sizeof(float));
+  }
+  const auto eight_output = runtime.allocate(count * sizeof(float));
+  const auto stale_handle = runtime.allocate(count * sizeof(float));
+  runtime.release(stale_handle);
+  runtime.synchronize();
+
+  const auto shift = cudmgkrnl::mapping::make_kernel<ShiftBody>();
+  const auto affine = cudmgkrnl::mapping::make_kernel<AffineBody>();
+  const auto eight_body = cudmgkrnl::mapping::make_kernel<EightBindingBody>();
+  const auto double_body = cudmgkrnl::mapping::make_kernel<DoubleBody>();
+  runtime.register_kernel(shift, cudmgkrnl::read<float>(input_handle),
+      cudmgkrnl::write<float>(output_handle), cudmgkrnl::scalar(0.375F));
+  runtime.register_kernel(affine, cudmgkrnl::read<float>(input_handle),
+      cudmgkrnl::write<float>(output_handle), cudmgkrnl::scalar(1.0F),
+      cudmgkrnl::scalar(0.0F));
+  runtime.register_kernel(double_body, cudmgkrnl::read<float>(input_handle),
+      cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(duplicate_output),
+      cudmgkrnl::scalar(2.0F));
+  runtime.register_kernel(eight_body,
+      cudmgkrnl::read<float>(eight_handles[0]), cudmgkrnl::read<float>(eight_handles[1]),
+      cudmgkrnl::read<float>(eight_handles[2]), cudmgkrnl::read<float>(eight_handles[3]),
+      cudmgkrnl::read<float>(eight_handles[4]), cudmgkrnl::read<float>(eight_handles[5]),
+      cudmgkrnl::read<float>(eight_handles[6]), cudmgkrnl::write<float>(eight_output),
+      cudmgkrnl::scalar(0.625F));
+  const auto epoch = runtime.begin_epoch();
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));  // Idle-to-active transition.
+  expect_rejection<std::logic_error>([&] {
+    runtime.register_kernel(shift, cudmgkrnl::read<float>(input_handle),
+        cudmgkrnl::write<float>(output_handle), cudmgkrnl::scalar(0.375F));
+  }, "registration during active epoch");
+  expect_rejection<std::logic_error>([&] {
+    (void)runtime.submit(cudmgkrnl::mapping::make_kernel<FourBindingBody>(),
+        LogicalGeometry{count, 32}, cudmgkrnl::read<float>(input_handle),
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::read<float>(input_handle),
+        cudmgkrnl::write<float>(output_handle));
+  }, "unregistered device entrypoint during active epoch");
+  expect_rejection<std::invalid_argument>([&] {
+    (void)runtime.submit(shift, LogicalGeometry{count, 29},
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(input_handle),
+        cudmgkrnl::scalar(0.25F));
+  }, "resident read/write alias rejection");
+  expect_rejection<std::logic_error>([&] {
+    (void)runtime.submit(shift, LogicalGeometry{count, 29},
+        cudmgkrnl::read<float>(stale_handle), cudmgkrnl::write<float>(output_handle),
+        cudmgkrnl::scalar(0.25F));
+  }, "resident stale generation rejection");
+  expect_rejection<std::invalid_argument>([&] {
+    (void)runtime.submit(shift, LogicalGeometry{count, 29},
+        cudmgkrnl::read<float>(foreign_handle), cudmgkrnl::write<float>(output_handle),
+        cudmgkrnl::scalar(0.25F));
+  }, "resident foreign Runtime handle rejection");
+  expect_rejection<std::out_of_range>([&] {
+    (void)runtime.submit(shift, LogicalGeometry{count, 29},
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(undersized_handle),
+        cudmgkrnl::scalar(0.25F));
+  }, "resident undersized allocation rejection");
+  float final_scale = 0.0F;
+  float final_bias = 0.0F;
+  for (int iteration = 0; iteration < 4; ++iteration) {
+    const float amount = 0.25F + static_cast<float>(iteration) * 0.125F;
+    const auto shifted = runtime.submit(shift, LogicalGeometry{count, 37},
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(output_handle),
+        cudmgkrnl::scalar(amount));
+    runtime.wait(shifted);
+    final_scale = 1.25F + static_cast<float>(iteration) * 0.25F;
+    final_bias = -0.5F + static_cast<float>(iteration) * 0.125F;
+    const auto transformed = runtime.submit(affine, LogicalGeometry{count, 73},
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(output_handle),
+        cudmgkrnl::scalar(final_scale), cudmgkrnl::scalar(final_bias));
+    runtime.wait(transformed);
+  }
+  for (std::uint32_t ticket = 0; ticket < 1025; ++ticket) {
+    const auto wrap = runtime.submit(shift, LogicalGeometry{count, 37},
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(output_handle),
+        cudmgkrnl::scalar(0.375F));
+    runtime.wait(wrap);
+  }
+  const auto after_wrap = runtime.submit(affine, LogicalGeometry{count, 73},
+      cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(output_handle),
+      cudmgkrnl::scalar(final_scale), cudmgkrnl::scalar(final_bias));
+  runtime.wait(after_wrap);
+  const auto eight_submission = runtime.submit(eight_body, LogicalGeometry{count, 41},
+      cudmgkrnl::read<float>(eight_handles[0]), cudmgkrnl::read<float>(eight_handles[1]),
+      cudmgkrnl::read<float>(eight_handles[2]), cudmgkrnl::read<float>(eight_handles[3]),
+      cudmgkrnl::read<float>(eight_handles[4]), cudmgkrnl::read<float>(eight_handles[5]),
+      cudmgkrnl::read<float>(eight_handles[6]), cudmgkrnl::write<float>(eight_output),
+      cudmgkrnl::scalar(0.625F));
+  runtime.wait(eight_submission);
+  const auto duplicate_submission = runtime.submit(double_body, LogicalGeometry{count, 53},
+      cudmgkrnl::read<float>(input_handle), cudmgkrnl::read<float>(input_handle),
+      cudmgkrnl::write<float>(duplicate_output), cudmgkrnl::scalar(2.0F));
+  runtime.wait(duplicate_submission);
+
+  cudmgkrnl::WorkloadDescriptor add{};
+  add.operation = cudmgkrnl::WorkloadOperation::AddFloat;
+  add.input_a = input_handle;
+  add.input_b = input_handle;
+  add.output = builtin_output;
+  add.element_count = count;
+  const auto builtin_add = runtime.submit(add);
+  runtime.wait(builtin_add);
+  const auto reduction = runtime.submit(cudmgkrnl::mapping::SumFloatDescriptor{
+      builtin_output, sum_output, count});
+  runtime.wait(reduction);
+  runtime.drain_epoch(epoch);
+  runtime.download(output_handle, observed.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto expected = input[i] * final_scale + final_bias;
+    if (std::abs(observed[i] - expected) > 1e-6F)
+      throw std::runtime_error("resident AffineBody CPU oracle mismatch");
+  }
+  std::vector<float> eight_observed(count);
+  runtime.download(eight_output, eight_observed.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i) {
+    float sum = 0.0F;
+    for (const auto& values : eight_inputs) sum += values[i];
+    if (std::abs(eight_observed[i] - sum * 0.625F) > 2e-6F)
+      throw std::runtime_error("resident eight-binding CPU oracle mismatch");
+  }
+  runtime.download(duplicate_output, observed.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(observed[i] - 4.0F * input[i]) > 1e-6F)
+      throw std::runtime_error("resident duplicate-read CPU oracle mismatch");
+  float sum_observed = 0.0F;
+  runtime.download(sum_output, &sum_observed, sizeof(sum_observed));
+  double expected_sum = 0.0;
+  for (const auto value : input) expected_sum += 2.0 * value;
+  if (std::abs(sum_observed - static_cast<float>(expected_sum)) > 1e-4F)
+    throw std::runtime_error("mixed resident AddFloat/SumFloat oracle mismatch");
+
+  const auto next_epoch = runtime.begin_epoch();
+  const auto sequential = runtime.submit(shift, LogicalGeometry{count, 29},
+      cudmgkrnl::read<float>(input_handle), cudmgkrnl::write<float>(output_handle),
+      cudmgkrnl::scalar(0.75F));
+  runtime.wait(sequential);
+  runtime.drain_epoch(next_epoch);
+  runtime.download(output_handle, observed.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(observed[i] - (input[i] - 0.75F)) > 1e-6F)
+      throw std::runtime_error("registered kernel sequential-epoch oracle mismatch");
+  runtime.release(input_handle);
+  runtime.release(output_handle);
+  runtime.release(undersized_handle);
+  runtime.release(builtin_output);
+  runtime.release(duplicate_output);
+  runtime.release(sum_output);
+  runtime.release(eight_output);
+  for (const auto handle : eight_handles) runtime.release(handle);
+  foreign_runtime.release(foreign_handle);
+  foreign_runtime.shutdown();
+  runtime.shutdown();
 }
 
 void test_capacity() {
@@ -470,7 +646,10 @@ int main() {
   try {
     run_api_cases();
     test_capacity();
-    std::puts("PASS: public typed kernel API ordinary execution and lifecycle");
+    run_resident_api_cases(1);
+    run_resident_api_cases(4);
+    run_resident_api_cases(8);
+    std::puts("PASS: public typed kernel API ordinary/resident execution and lifecycle");
     return 0;
   } catch (const std::exception& error) {
     std::fprintf(stderr, "FAIL: %s\n", error.what());

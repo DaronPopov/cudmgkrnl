@@ -2,12 +2,12 @@
 
 ## Status and source of truth
 
-This document records the proposed extensibility architecture and the current implementation
-boundary. PASS 02 implements compile-time registered Independent kernels through ordinary CUDA
-execution. PASS 03 widens ordinary registered-kernel bindings and the shared submission record to
-eight distinct allocation references. Resident registered-kernel dispatch and device-function-pointer
-transport are not implemented. The current source is authoritative where design and implementation
-differ.
+This document records the programmable kernel architecture and current implementation. PASS 02
+implements compile-time registered Independent kernels through ordinary CUDA execution. PASS 03
+widened registered-kernel bindings and submission references to eight. PASS 05 adds registered
+Independent device calls to the production persistent dispatcher through its existing epoch, ring,
+completion and recovery lifecycle. See [PASS 05 results](pass05-results.md) for qualification limits.
+The current source is authoritative where design and implementation differ.
 
 The source map below is sufficient to understand this design without earlier phase reports:
 
@@ -55,10 +55,12 @@ all resident CTAs execute the command and rendezvous before the leader publishes
 synchronization, verifies all published commands settled, and only then frees the mapped ring and
 retires the epoch. On uncertain exit, GPU-visible resources stay retained for recovery.
 
-The persistent command ring currently contains `DeviceCommand { operation, logical_block_size,
-element_count, union arguments }`, with a fixed 48-byte ABI, and a fixed `DeviceOperation` enum. The
-ring itself is mapped pinned host storage, not the CUDA pool. Pool allocations remain live and pinned
-through each submission until the above completion boundary.
+The persistent command ring contains `DeviceCommand { operation, logical_block_size,
+element_count, union arguments }`. Its built-in operation identities and argument members remain,
+and a `RegisteredIndependent` member carries a device entrypoint plus a fixed 128-byte,
+16-byte-aligned payload. The command size is 160 bytes. The ring itself is mapped pinned host
+storage, not the CUDA pool. Pool allocations remain live and pinned through the existing completion
+boundary.
 
 ## Actual generic seams and operation coupling
 
@@ -80,20 +82,22 @@ Operation-specific coupling in the production path is present in:
    `SumFloatDescriptor`.
 2. `runtime.cpp`: per-operation shape/access/alias validation, resolved-pointer packing, and separate
    submission implementations.
-3. `persistent_dispatcher.hpp`: `DeviceOperation`, four argument structures, an argument union and
-   fixed size/offset assertions.
-4. `mapped_operations.cuh`: central `switch` and body invocation for AddFloat, SAXPY and
-   ClampedAffine.
+3. `persistent_dispatcher.hpp`: built-in `DeviceOperation` values and argument structures remain;
+   a bounded `RegisteredIndependent` entry/payload member is now the generic extension point.
+4. `mapped_operations.cuh`: built-in `switch` and body invocation for AddFloat, SAXPY and
+   ClampedAffine; the generic resident entry is called for `RegisteredIndependent`.
 5. `persistent_dispatcher.cu`: a separate SumFloat branch with CTA partials and grid-wide
-   synchronization, plus SAXPY-specific test observation code.
+   synchronization, plus SAXPY-specific test observation code; generic Independent calls remain in
+   the existing non-collective loop and shared completion barriers.
 6. `kernels.cu`: ordinary mapped kernel launches the central device switch; AddFloat and SumFloat
    have separate launch functions.
 7. `SubmissionRecord`: separate built-in descriptor storage and a fixed eight-handle reference
    array shared by all submission paths.
 
-The queue, submission identity, epoch, completion observation, recovery and allocation pinning are
-operation-independent in responsibility, though reference storage and record payload representation
-currently have fixed operation assumptions. Kernel execution itself is not generic today.
+The queue, submission identity, epoch, completion observation, recovery and allocation pinning remain
+operation-independent in responsibility. Built-ins retain their fixed descriptors and ABI; registered
+Independent commands carry a bounded type-erased device entry and payload through the same record,
+ring and lifetime path.
 
 ## Proposed authoring model and API
 
@@ -160,25 +164,46 @@ would need to be copied into a command slot before ticket publication and retain
 
 Registration is static and executable-local: the body type is compiled into adapters in the CUDA
 client translation unit. `mapping::make_kernel<Body>()` returns a descriptor with compile-time scope
-metadata. The ordinary host launcher thunk and device body are instantiated in that `.cu` unit; no
-runtime module loader, mutable global operation enum, plugin discovery service or second scheduler
-is added. Registration does not itself admit buffers or work.
+metadata. `Runtime::register_kernel(descriptor, typed_arguments...)` resolves the generated
+`__device__` entrypoint with `cudaMemcpyFromSymbol` while the Runtime has selected its configured
+device and the persistent dispatcher is stopped. The Runtime stores that device-specific entry under
+a compile-time type key in a fixed 64-entry per-Runtime registration table. A resident `submit`
+requires the same descriptor and argument types to have been registered before epoch activation.
+Registration never accepts a function address from the caller. The ordinary host launcher thunk and
+device body are instantiated in the `.cu` unit; no runtime module loader, mutable built-in operation
+enum, plugin discovery service or second scheduler is added. Registration does not admit buffers or
+work.
+
+Resident use prepares the same typed specialization before beginning an epoch:
+
+```cpp
+auto scale = cudmgkrnl::mapping::make_kernel<Scale>();
+runtime.register_kernel(scale, cudmgkrnl::read<float>(input),
+                        cudmgkrnl::write<float>(output), cudmgkrnl::scalar(0.5F));
+auto epoch = runtime.begin_epoch();
+auto submitted = runtime.submit(scale, geometry, cudmgkrnl::read<float>(input),
+                                cudmgkrnl::write<float>(output), cudmgkrnl::scalar(0.5F));
+runtime.wait(submitted);
+runtime.drain_epoch(epoch);
+```
+
+The argument *types* identify the registered entry; registration values are not retained as command
+arguments. Submission copies the current scalar values and Runtime-resolved device pointers into the
+bounded command payload.
 
 The ordinary adapter is a templated `__global__` wrapper compiled for the body. It uses the Runtime
 stream supplied internally, launches a bounded grid, checks each physical index against
 `work_items`, constructs `IndependentContext`, and calls the body. This host-callable launcher
 thunk can be passed through the private submission bridge; it is not a CUDA device function pointer.
 
-The resident adapter must be a `__device__` callable entrypoint, not a `__global__` kernel.
-The existing resident kernel cannot launch an arbitrary developer `__global__` kernel from device
-code. The candidate is an indirect device call: a command carries a device function pointer plus
-the generic packed arguments; each CTA invokes that entry for its striped logical indices. The
-existing leader/ticket selection, grid rendezvous, completion publication and retirement stay in
-the persistent dispatcher. Only command execution changes. Pass04 demonstrates the mechanism in
-an isolated cooperative probe using separate CUDA translation units, a static Runtime archive,
-mapped command publication and two device entries. Generic resident submissions are not integrated
-into production Runtime; that remains Pass05 work. See [feasibility](feasibility.md) and
-[Pass04 results](pass04-results.md) for exact evidence and limits.
+The resident adapter is a `__device__` callable entrypoint, not a `__global__` kernel. The production
+dispatcher makes an indirect device call: a command carries a registered entrypoint plus the
+generic packed arguments; each CTA invokes that entry for its striped logical indices. The
+dispatcher uses its existing leader/ticket selection, empty-ticket acknowledgement, grid rendezvous,
+completion publication and retirement barriers. The generic call is inside the Independent branch;
+SumFloat retains its separate collective branch. Pass04 qualified pointer transport in a probe;
+Pass05 integrates and tests the production dispatcher. See [feasibility](feasibility.md),
+[PASS 04 results](pass04-results.md), and [PASS 05 results](pass05-results.md).
 
 The Runtime is the only scheduler and completion authority. Each accepted command still consumes
 one bounded submission record, one ring ticket and the existing allocation pins. The device entry

@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -80,6 +81,9 @@ template <class T>
 }
 
 namespace kernel_detail {
+
+template <class Body, class... Arguments>
+inline unsigned char registration_key = 0;
 
 template <class T> struct is_buffer_binding : std::false_type {};
 template <class T, AccessMode Mode>
@@ -269,11 +273,120 @@ int launch_registered_entry(void* stream, const void* host_arguments,
       work_items, logical_block_size, std::index_sequence_for<Arguments...>{});
 }
 
+using ResidentDeviceEntry = void (*)(std::uint64_t, std::uint32_t, const unsigned char*);
+
+template <std::size_t I, class Tuple>
+consteval std::size_t packed_argument_offset() {
+  if constexpr (I == 0) return 0;
+  else {
+    using Prior = std::tuple_element_t<I - 1, Tuple>;
+    using Current = std::tuple_element_t<I, Tuple>;
+    return align_up(packed_argument_offset<I - 1, Tuple>() +
+                        sizeof(device_argument_t<Prior>),
+                    alignof(device_argument_t<Current>));
+  }
+}
+
+template <std::size_t I, class Tuple>
+__device__ device_argument_t<std::tuple_element_t<I, Tuple>>
+unpack_resident_argument(const unsigned char* payload) {
+  using Value = device_argument_t<std::tuple_element_t<I, Tuple>>;
+  Value value{};
+  auto* destination = reinterpret_cast<unsigned char*>(&value);
+  constexpr auto offset = packed_argument_offset<I, Tuple>();
+  for (std::size_t byte = 0; byte < sizeof(Value); ++byte)
+    destination[byte] = payload[offset + byte];
+  return value;
+}
+
+template <class Body, class Tuple, std::size_t... I>
+__device__ void invoke_resident_body(std::uint64_t logical_index,
+                                     std::uint32_t logical_block_size,
+                                     const unsigned char* payload,
+                                     std::index_sequence<I...>) {
+  Body{}(mapping::IndependentContext{logical_index, logical_block_size},
+         unpack_resident_argument<I, Tuple>(payload)...);
+}
+
+template <class Body, class Tuple>
+struct ResidentEntry {
+  template <std::size_t... I>
+  __device__ static void invoke_impl(std::uint64_t logical_index,
+                                     std::uint32_t logical_block_size,
+                                     const unsigned char* payload,
+                                     std::index_sequence<I...> indices) {
+    invoke_resident_body<Body, Tuple>(logical_index, logical_block_size, payload, indices);
+  }
+
+  __device__ static void invoke(std::uint64_t logical_index,
+                                std::uint32_t logical_block_size,
+                                const unsigned char* payload) {
+    invoke_impl(logical_index, logical_block_size, payload,
+                std::make_index_sequence<std::tuple_size_v<Tuple>>{});
+  }
+};
+
+template <class Body, class Tuple>
+__device__ ResidentDeviceEntry resident_entry_symbol = &ResidentEntry<Body, Tuple>::invoke;
+
+template <class Body, class... Arguments>
+int resolve_resident_entry(int expected_device, void* destination,
+                           std::size_t destination_size) noexcept {
+  using Tuple = std::tuple<Arguments...>;
+  if (!destination || destination_size != sizeof(ResidentDeviceEntry))
+    return static_cast<int>(cudaErrorInvalidValue);
+  int current_device = -1;
+  auto error = cudaGetDevice(&current_device);
+  if (error != cudaSuccess) return static_cast<int>(error);
+  if (current_device != expected_device) return static_cast<int>(cudaErrorInvalidDevice);
+  ResidentDeviceEntry entry = nullptr;
+  error = cudaMemcpyFromSymbol(&entry, resident_entry_symbol<Body, Tuple>, sizeof(entry));
+  if (error != cudaSuccess) return static_cast<int>(error);
+  if (!entry) return static_cast<int>(cudaErrorInvalidDeviceFunction);
+  std::memcpy(destination, &entry, sizeof(entry));
+  return static_cast<int>(cudaSuccess);
+}
+
+template <std::size_t I, class Tuple>
+void pack_resident_argument(const Tuple& arguments, void* const* resolved_buffers,
+                            unsigned char* destination) noexcept {
+  const auto value = materialize_argument<I, Tuple>(arguments, resolved_buffers);
+  constexpr auto offset = packed_argument_offset<I, Tuple>();
+  std::memcpy(destination + offset, &value, sizeof(value));
+}
+
+template <class... Arguments, std::size_t... I>
+void pack_resident_arguments(const void* host_arguments, void* const* resolved_buffers,
+                             unsigned char* destination,
+                             std::index_sequence<I...>) noexcept {
+  using Tuple = std::tuple<Arguments...>;
+  const auto& arguments = *static_cast<const Tuple*>(host_arguments);
+  (pack_resident_argument<I, Tuple>(arguments, resolved_buffers, destination), ...);
+}
+
+template <class... Arguments>
+void pack_resident_entry(const void* host_arguments, void* const* resolved_buffers,
+                         unsigned char* destination) noexcept {
+  pack_resident_arguments<Arguments...>(host_arguments, resolved_buffers, destination,
+                                        std::index_sequence_for<Arguments...>{});
+}
+
 }  // namespace kernel_detail
 
 template <class Body, class... Arguments>
 constexpr bool valid_kernel_definition_v =
     kernel_detail::ValidKernelDefinition<Body, Arguments...>;
+
+template <class Body, class... Arguments>
+void Runtime::register_kernel(const mapping::KernelDescriptor<Body>&,
+                              Arguments... arguments) {
+  static_assert(kernel_detail::ValidKernelDefinition<Body, Arguments...>,
+                "kernel body signature or argument pack violates the Independent API contract");
+  (static_cast<void>(arguments), ...);
+  register_kernel_impl(&kernel_detail::registration_key<Body, Arguments...>,
+      &kernel_detail::resolve_resident_entry<Body, Arguments...>,
+      sizeof(kernel_detail::ResidentDeviceEntry));
+}
 
 template <class Body, class... Arguments>
 SubmissionHandle Runtime::submit(const mapping::KernelDescriptor<Body>&,
@@ -292,10 +405,13 @@ SubmissionHandle Runtime::submit(const mapping::KernelDescriptor<Body>&,
                                       std::index_sequence_for<Arguments...>{});
   constexpr auto argument_size = kernel_detail::packed_argument_size<Arguments...>();
   constexpr auto argument_alignment = kernel_detail::packed_argument_alignment<Arguments...>();
-  return submit_kernel_impl(geometry.work_items, geometry.logical_block_size,
+  return submit_kernel_impl(&kernel_detail::registration_key<Body, Arguments...>,
+      geometry.work_items, geometry.logical_block_size,
       handles.data(), element_sizes.data(), access_modes.data(), binding_count,
       &host_arguments, argument_size, argument_alignment,
-      &kernel_detail::launch_registered_entry<Body, Arguments...>);
+      &kernel_detail::launch_registered_entry<Body, Arguments...>,
+      &kernel_detail::resolve_resident_entry<Body, Arguments...>,
+      &kernel_detail::pack_resident_entry<Arguments...>);
 }
 
 }  // namespace cudmgkrnl

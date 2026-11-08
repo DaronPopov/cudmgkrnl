@@ -179,6 +179,11 @@ std::size_t validate_workload_shape(const WorkloadDescriptor& workload) {
 }
 
 struct Runtime::Impl {
+  static constexpr std::size_t kernel_registration_capacity = 64;
+  struct KernelRegistration {
+    const void* key = nullptr;
+    detail::IndependentDeviceEntry entry = nullptr;
+  };
   enum class Status { vacant, allocating, live, retiring, exhausted };
   struct Slot {
     std::uint32_t generation = 1;
@@ -237,6 +242,8 @@ struct Runtime::Impl {
   std::size_t logical_bytes = 0;
   std::size_t allocation_count = 0;
   detail::SubmissionRecords submissions;
+  std::array<KernelRegistration, kernel_registration_capacity> kernel_registrations{};
+  std::size_t kernel_registration_count = 0;
   std::vector<std::size_t> queue;
   detail::EpochHistory epochs{kEpochHistoryCapacity};
   mutable std::mutex mutex;
@@ -1017,11 +1024,13 @@ SubmissionHandle Runtime::submit_mapped_impl(
 }
 
 SubmissionHandle Runtime::submit_kernel_impl(
-    std::uint64_t work_items, std::uint32_t logical_block_size,
+    const void* registration_key, std::uint64_t work_items,
+    std::uint32_t logical_block_size,
     const BufferHandle* handles, const std::size_t* element_sizes,
     const AccessMode* access_modes, std::size_t binding_count,
     const void* host_arguments, std::size_t argument_size,
-    std::size_t argument_alignment, KernelLaunchFunction launch) {
+    std::size_t argument_alignment, KernelLaunchFunction launch,
+    KernelEntryResolver resolve_entry, KernelArgumentPacker pack_arguments) {
   constexpr std::uint64_t threads = 128;
   constexpr std::uint64_t max_grid_x = 0x7fffffffULL;
   if (work_items == 0 || logical_block_size == 0)
@@ -1032,7 +1041,7 @@ SubmissionHandle Runtime::submit_kernel_impl(
   if (!handles || !element_sizes || !access_modes || binding_count == 0 ||
       binding_count > detail::SubmissionRecord::reference_capacity)
     throw std::invalid_argument("Registered kernels require one to eight buffer bindings");
-  if (!host_arguments || !launch)
+  if (!host_arguments || !launch || !resolve_entry || !pack_arguments)
     throw std::invalid_argument("Registered kernel is missing its typed argument adapter");
   if (argument_size == 0 || argument_size > 128 ||
       argument_alignment == 0 || argument_alignment > 16 ||
@@ -1054,14 +1063,31 @@ SubmissionHandle Runtime::submit_kernel_impl(
   if (!impl_->admitted) throw std::logic_error("Registered kernel submission requires Running state");
   impl_->require_transfers_confirmed();
   const auto dispatcher_state = impl_->dispatcher_state();
-  if (dispatcher_state == DispatcherState::Active)
-    throw std::logic_error("Registered kernels support ordinary execution only");
   if (dispatcher_state == DispatcherState::Starting ||
       dispatcher_state == DispatcherState::Draining ||
       dispatcher_state == DispatcherState::Failed)
-    throw std::logic_error("Persistent dispatcher is not accepting ordinary submissions");
+    throw std::logic_error("Persistent dispatcher is not accepting registered kernels");
+  const bool persistent = dispatcher_state == DispatcherState::Active;
+  const auto epoch_generation = persistent ? impl_->epochs.current()->generation : 0;
+  if (persistent && epoch_generation != impl_->ring_epoch_generation)
+    throw std::logic_error("Active epoch does not own the persistent command ring");
   if (impl_->queue.size() >= impl_->config.submission_capacity)
     throw std::length_error("Workload submission queue is full");
+  if (persistent && system_load(impl_->host_ring->published) ==
+                        std::numeric_limits<std::uint32_t>::max())
+    throw std::overflow_error("Persistent command sequence exhausted; drain and reactivate dispatcher");
+  detail::IndependentDeviceEntry resident_entry = nullptr;
+  if (persistent) {
+    for (std::size_t i = 0; i < impl_->kernel_registration_count; ++i) {
+      const auto& registration = impl_->kernel_registrations[i];
+      if (registration.key == registration_key) {
+        resident_entry = registration.entry;
+        break;
+      }
+    }
+    if (!resident_entry)
+      throw std::logic_error("Registered kernel must be prepared before the active epoch");
+  }
 
   std::array<Impl::Slot*, detail::SubmissionRecord::reference_capacity> slots{};
   std::array<BufferHandle, detail::SubmissionRecord::reference_capacity> references{};
@@ -1107,6 +1133,15 @@ SubmissionHandle Runtime::submit_kernel_impl(
   }
 
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+  detail::DeviceCommand resident_command{};
+  if (persistent) {
+    resident_command.operation = detail::DeviceOperation::RegisteredIndependent;
+    resident_command.logical_block_size = logical_block_size;
+    resident_command.element_count = work_items;
+    resident_command.arguments.independent.entry = resident_entry;
+    pack_arguments(host_arguments, resolved.data(),
+                   resident_command.arguments.independent.payload);
+  }
   const auto record_index = impl_->submissions.acquire_reusable();
   auto& record = impl_->submissions.at(record_index);
   record.references_held = false;
@@ -1117,8 +1152,8 @@ SubmissionHandle Runtime::submit_kernel_impl(
   record.references = references;
   record.reference_count = 0;
   record.error.clear();
-  record.persistent = false;
-  record.epoch_generation = 0;
+  record.persistent = persistent;
+  record.epoch_generation = epoch_generation;
   record.persistent_ticket = 0;
   // All handles, extents, aliases, queue capacity, record availability, and
   // counter overflow have been checked before the first pin is acquired. Keep
@@ -1142,6 +1177,18 @@ SubmissionHandle Runtime::submit_kernel_impl(
   }
   record.status = SubmissionState::Executing;
 
+  if (persistent) {
+    const auto ticket = system_load(impl_->host_ring->published) + 1;
+    const auto slot_index = (ticket - 1) % impl_->host_ring->capacity;
+    impl_->host_ring->commands[slot_index] = resident_command;
+    record.persistent_ticket = ticket;
+    system_store(impl_->host_ring->published, ticket);
+    ++impl_->commands_published;
+    ++impl_->epochs.current()->commands_admitted;
+    return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
+                            impl_->identity, epoch_generation);
+  }
+
   const auto launch_error = static_cast<cudaError_t>(launch(
       reinterpret_cast<void*>(impl_->stream), host_arguments, resolved.data(),
       work_items, logical_block_size));
@@ -1151,6 +1198,33 @@ SubmissionHandle Runtime::submit_kernel_impl(
   }
   return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
                           impl_->identity);
+}
+
+void Runtime::register_kernel_impl(const void* registration_key,
+                                   KernelEntryResolver resolve_entry,
+                                   std::size_t entry_size) {
+  if (!registration_key || !resolve_entry ||
+      entry_size != sizeof(detail::IndependentDeviceEntry))
+    throw std::invalid_argument("Registered kernel entry metadata is invalid");
+  auto lock = lock_runtime_mutex(impl_->mutex);
+  if (!impl_->admitted) throw std::logic_error("Kernel registration requires Running state");
+  impl_->require_transfers_confirmed();
+  const auto state = impl_->dispatcher_state();
+  if (state == DispatcherState::Active || state == DispatcherState::Starting ||
+      state == DispatcherState::Draining || state == DispatcherState::Failed)
+    throw std::logic_error("Kernel registration requires the persistent dispatcher to be stopped");
+  for (std::size_t i = 0; i < impl_->kernel_registration_count; ++i)
+    if (impl_->kernel_registrations[i].key == registration_key) return;
+  if (impl_->kernel_registration_count == Impl::kernel_registration_capacity)
+    throw std::length_error("Runtime kernel registration capacity is full");
+  check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+  detail::IndependentDeviceEntry entry = nullptr;
+  const auto error = static_cast<cudaError_t>(
+      resolve_entry(impl_->config.device_id, &entry, sizeof(entry)));
+  if (error != cudaSuccess)
+    throw cuda_failure("Registered kernel device entrypoint resolution", error);
+  if (!entry) throw std::invalid_argument("Registered kernel device entrypoint is null");
+  impl_->kernel_registrations[impl_->kernel_registration_count++] = {registration_key, entry};
 }
 
 SubmissionState Runtime::status(SubmissionHandle handle) const {

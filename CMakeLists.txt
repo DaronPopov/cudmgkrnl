@@ -48,6 +48,7 @@ target_include_directories(cudmgkrnl_runtime PUBLIC
 target_link_libraries(cudmgkrnl_runtime PUBLIC CUDA::cudart)
 set_target_properties(cudmgkrnl_runtime PROPERTIES
   CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+  CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS OFF
   POSITION_INDEPENDENT_CODE ON)
 
 if(BUILD_TESTING)
@@ -82,6 +83,7 @@ if(BUILD_TESTING)
   target_compile_definitions(cudmgkrnl_runtime_test PRIVATE CUDMGKRNL_TESTING=1)
   set_target_properties(cudmgkrnl_runtime_test PROPERTIES
     CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS OFF
     POSITION_INDEPENDENT_CODE ON)
 
   add_executable(cudmgkrnl_runtime_host_tests tests/host/runtime_contract_tests.cpp)
@@ -142,10 +144,29 @@ if(BUILD_TESTING)
   target_link_libraries(cudmgkrnl_kernel_api_gpu_tests PRIVATE cudmgkrnl_runtime CUDA::cudart)
   target_compile_features(cudmgkrnl_kernel_api_gpu_tests PRIVATE cxx_std_20)
   set_target_properties(cudmgkrnl_kernel_api_gpu_tests PROPERTIES
-    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}")
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
   add_test(NAME cudmgkrnl_kernel_api_gpu COMMAND cudmgkrnl_kernel_api_gpu_tests)
   set_tests_properties(cudmgkrnl_kernel_api_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+
+  add_executable(cudmgkrnl_kernel_api_resident_fault_tests
+    tests/kernel_api/kernel_api_resident_fault_tests.cu)
+  target_include_directories(cudmgkrnl_kernel_api_resident_fault_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
+  target_compile_definitions(cudmgkrnl_kernel_api_resident_fault_tests PRIVATE
+    CUDMGKRNL_TESTING=1)
+  target_link_libraries(cudmgkrnl_kernel_api_resident_fault_tests PRIVATE
+    cudmgkrnl_runtime_test CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_resident_fault_tests PRIVATE cxx_std_20)
+  set_target_properties(cudmgkrnl_kernel_api_resident_fault_tests PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  add_test(NAME cudmgkrnl_kernel_api_resident_fault
+    COMMAND cudmgkrnl_kernel_api_resident_fault_tests)
+  set_tests_properties(cudmgkrnl_kernel_api_resident_fault PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
 
   # Isolated RDC/device-link experiment. Keep production Runtime targets unchanged.
   add_library(cudmgkrnl_kernel_api_probe_runtime STATIC
@@ -208,6 +229,14 @@ if(BUILD_TESTING)
         COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
           --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_gpu_tests>)
       set_tests_properties(cudmgkrnl_kernel_api_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+    endforeach()
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_kernel_api_resident_fault_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_resident_fault_tests>)
+      set_tests_properties(cudmgkrnl_kernel_api_resident_fault_${CUDMGKRNL_SANITIZER} PROPERTIES
         RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
         TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
     endforeach()

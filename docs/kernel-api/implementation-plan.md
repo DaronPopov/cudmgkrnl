@@ -7,9 +7,10 @@ the new API.
 
 PASS 02 established ordinary execution with a temporary maximum of three buffer bindings. PASS 03
 generalized the submission record and ordinary API to eight bindings. PASS 04 qualified indirect
-device-function dispatch in an isolated cooperative probe, but did not add production resident
-submissions or ordinary/resident parity. See [PASS 02 results](pass02-results.md),
-[PASS 03 results](pass03-results.md), and [PASS 04 results](pass04-results.md).
+device-function dispatch in isolation. PASS 05 integrates the same Independent body into production
+resident submissions while retaining one Runtime lifecycle. See [PASS 02 results](pass02-results.md),
+[PASS 03 results](pass03-results.md), [PASS 04 results](pass04-results.md), and
+[PASS 05 results](pass05-results.md).
 
 ## Pass 02 — typed registration and first ordinary kernel
 
@@ -124,13 +125,18 @@ with the exact blocker and choose a constrained alternative before modifying pro
 
 ## Pass 05 — resident Runtime adapter for Independent bodies
 
+**Outcome.** Implemented. Runtime registration resolves the generated device entrypoint before
+epoch activation; active-epoch submit resolves handles, validates all bindings, packs device pointers
+and scalars, acquires unique allocation references, then release-publishes the generic command into
+the existing ring. The production dispatcher invokes it in its existing Independent loop and uses
+the unchanged ticket completion and retirement barriers. See [PASS 05 results](pass05-results.md).
+
 **Objective.** Submit the same compile-time body used by ordinary execution through the existing
 active epoch and bounded cooperative command ring.
 
-**Boundary.** Replace only the persistent built-in operation dispatch point for newly registered
-Independent bodies with the qualified generic entry/pack call. Preserve built-in operations and
-SumFloat's explicit collective branch. Thread validated argument data through the existing Runtime
-admission and completion records.
+**Boundary.** Add one `RegisteredIndependent` command member and dispatch branch. Preserve built-in
+operation members and SumFloat's explicit collective branch. Thread validated argument data through
+the existing Runtime admission and completion records.
 
 **Expected code areas.** `src/cuda/persistent_dispatcher.hpp/.cu`, generated device-callable adapter
 header near `include/cudmgkrnl/mapping/`, Runtime submission/command construction in
