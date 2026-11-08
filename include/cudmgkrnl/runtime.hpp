@@ -13,6 +13,10 @@ class Runtime;
 class BufferHandle;
 namespace mapping { struct MappedWorkloadDescriptor; }
 namespace mapping { struct SumFloatDescriptor; }
+namespace mapping {
+struct LogicalGeometry;
+template <class Body> class KernelDescriptor;
+}
 namespace detail {
 #ifdef CUDMGKRNL_TESTING
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
@@ -196,6 +200,10 @@ class Runtime {
   [[nodiscard]] SubmissionHandle submit(const mapping::SumFloatDescriptor& workload);
   [[nodiscard]] SubmissionHandle submit(EpochHandle epoch,
                                         const mapping::SumFloatDescriptor& workload);
+  template <class Body, class... Arguments>
+  [[nodiscard]] SubmissionHandle submit(const mapping::KernelDescriptor<Body>& kernel,
+                                        const mapping::LogicalGeometry& geometry,
+                                        Arguments... arguments);
   [[nodiscard]] SubmissionState status(SubmissionHandle handle) const;
   void wait(SubmissionHandle handle);
 
@@ -241,12 +249,22 @@ class Runtime {
 
   struct Impl;
   Impl* impl_;
+  using KernelLaunchFunction = int (*)(void* stream, const void* host_arguments,
+                                      void* const* resolved_buffers,
+                                      std::uint64_t work_items,
+                                      std::uint32_t logical_block_size) noexcept;
   [[nodiscard]] SubmissionHandle submit_impl(const WorkloadDescriptor& workload,
                                              const EpochHandle* required_epoch);
   [[nodiscard]] SubmissionHandle submit_mapped_impl(
       const mapping::MappedWorkloadDescriptor& workload, const EpochHandle* required_epoch);
   [[nodiscard]] SubmissionHandle submit_sum_float_impl(
       const mapping::SumFloatDescriptor& workload, const EpochHandle* required_epoch);
+  [[nodiscard]] SubmissionHandle submit_kernel_impl(
+      std::uint64_t work_items, std::uint32_t logical_block_size,
+      const BufferHandle* handles, const std::size_t* element_sizes,
+      const AccessMode* access_modes, std::size_t binding_count,
+      const void* host_arguments, std::size_t argument_size,
+      std::size_t argument_alignment, KernelLaunchFunction launch);
 };
 
 }  // namespace cudmgkrnl

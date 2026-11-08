@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdio>
 #include <limits>
@@ -1011,6 +1012,125 @@ SubmissionHandle Runtime::submit_mapped_impl(
   }
   return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
                           impl_->identity, epoch_generation);
+}
+
+SubmissionHandle Runtime::submit_kernel_impl(
+    std::uint64_t work_items, std::uint32_t logical_block_size,
+    const BufferHandle* handles, const std::size_t* element_sizes,
+    const AccessMode* access_modes, std::size_t binding_count,
+    const void* host_arguments, std::size_t argument_size,
+    std::size_t argument_alignment, KernelLaunchFunction launch) {
+  constexpr std::uint64_t threads = 128;
+  constexpr std::uint64_t max_grid_x = 0x7fffffffULL;
+  if (work_items == 0 || logical_block_size == 0)
+    throw std::invalid_argument("Registered kernel geometry must be positive");
+  const auto blocks = work_items / threads + (work_items % threads != 0);
+  if (blocks > max_grid_x)
+    throw std::out_of_range("Registered kernel exceeds the bounded CUDA grid size");
+  if (!handles || !element_sizes || !access_modes || binding_count == 0 || binding_count > 3)
+    throw std::invalid_argument("Registered kernels require one to three buffer bindings");
+  if (!host_arguments || !launch)
+    throw std::invalid_argument("Registered kernel is missing its typed argument adapter");
+  if (argument_size == 0 || argument_size > 128 ||
+      argument_alignment == 0 || argument_alignment > 16 ||
+      (argument_alignment & (argument_alignment - 1)) != 0)
+    throw std::invalid_argument("Registered kernel argument payload violates its bounded ABI");
+
+  std::array<std::size_t, 3> required_bytes{};
+  for (std::size_t i = 0; i < binding_count; ++i) {
+    if (element_sizes[i] == 0 ||
+        (access_modes[i] != AccessMode::Read && access_modes[i] != AccessMode::Write &&
+         access_modes[i] != AccessMode::ReadWrite))
+      throw std::invalid_argument("Registered kernel has an invalid buffer binding");
+    if (work_items > std::numeric_limits<std::size_t>::max() / element_sizes[i])
+      throw std::overflow_error("Registered kernel buffer extent overflow");
+    required_bytes[i] = static_cast<std::size_t>(work_items) * element_sizes[i];
+  }
+
+  auto lock = lock_runtime_mutex(impl_->mutex);
+  if (!impl_->admitted) throw std::logic_error("Registered kernel submission requires Running state");
+  impl_->require_transfers_confirmed();
+  const auto dispatcher_state = impl_->dispatcher_state();
+  if (dispatcher_state == DispatcherState::Active)
+    throw std::logic_error("Registered kernels support ordinary execution only");
+  if (dispatcher_state == DispatcherState::Starting ||
+      dispatcher_state == DispatcherState::Draining ||
+      dispatcher_state == DispatcherState::Failed)
+    throw std::logic_error("Persistent dispatcher is not accepting ordinary submissions");
+  if (impl_->queue.size() >= impl_->config.submission_capacity)
+    throw std::length_error("Workload submission queue is full");
+
+  std::array<Impl::Slot*, 3> slots{};
+  std::array<BufferHandle, 3> references{};
+  std::array<void*, 3> resolved{};
+  std::size_t reference_count = 0;
+  for (std::size_t i = 0; i < binding_count; ++i) {
+    const auto handle = handles[i];
+    if (!handle.valid()) throw std::invalid_argument("Registered kernel has an invalid buffer handle");
+    if (handle.owner_ != impl_->identity)
+      throw std::invalid_argument("Registered kernel buffer belongs to another runtime");
+    if (handle.slot_ >= impl_->slots.size())
+      throw std::out_of_range("Unknown registered kernel buffer slot");
+    auto& slot = impl_->slots[handle.slot_];
+    if (slot.status != Impl::Status::live || slot.generation != handle.generation_ ||
+        !slot.allocation.exists() || slot.allocation.free_enqueued())
+      throw std::logic_error("Registered kernel references a stale or unavailable buffer");
+    if (slot.size < required_bytes[i])
+      throw std::out_of_range("Registered kernel buffer is too small for its logical extent");
+
+    std::size_t prior = 0;
+    for (; prior < i; ++prior) {
+      const auto earlier = handles[prior];
+      const bool same = earlier.slot_ == handle.slot_ &&
+                        earlier.generation_ == handle.generation_;
+      if (!same) continue;
+      const auto writes = [](AccessMode mode) {
+        return mode == AccessMode::Write || mode == AccessMode::ReadWrite;
+      };
+      if (writes(access_modes[prior]) || writes(access_modes[i]))
+        throw std::invalid_argument("Registered kernel write bindings must not alias");
+      break;
+    }
+    if (prior != i) {
+      resolved[i] = resolved[prior];
+      continue;
+    }
+    if (slot.in_flight == std::numeric_limits<std::size_t>::max())
+      throw std::overflow_error("Buffer submission reference count overflow");
+    slots[reference_count] = &slot;
+    references[reference_count] = handle;
+    resolved[i] = slot.allocation.data();
+    ++reference_count;
+  }
+
+  check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
+  const auto record_index = impl_->submissions.acquire_reusable();
+  auto& record = impl_->submissions.at(record_index);
+  record.references_held = true;
+  record.status = SubmissionState::Submitted;
+  record.workload = {};
+  record.mapped_workload = {};
+  record.mapped = false;
+  record.references = references;
+  record.reference_count = static_cast<std::uint8_t>(reference_count);
+  record.error.clear();
+  record.persistent = false;
+  record.epoch_generation = 0;
+  record.persistent_ticket = 0;
+  for (std::size_t i = 0; i < reference_count; ++i) ++slots[i]->in_flight;
+  record.status = SubmissionState::Admitted;
+  impl_->queue.push_back(record_index);
+  record.status = SubmissionState::Executing;
+
+  const auto launch_error = static_cast<cudaError_t>(launch(
+      reinterpret_cast<void*>(impl_->stream), host_arguments, resolved.data(),
+      work_items, logical_block_size));
+  if (launch_error != cudaSuccess) {
+    record.status = SubmissionState::Failed;
+    record.error = cudaGetErrorString(launch_error);
+  }
+  return SubmissionHandle(static_cast<std::uint32_t>(record_index), record.generation,
+                          impl_->identity);
 }
 
 SubmissionState Runtime::status(SubmissionHandle handle) const {

@@ -1,0 +1,167 @@
+# Kernel API implementation plan
+
+This plan begins after the reconnaissance documented in [architecture](architecture.md) and
+[feasibility](feasibility.md). Each pass has one reviewable boundary. Existing built-in kernels and
+Runtime lifecycle remain the baseline; no pass replaces their implementations as a prerequisite for
+the new API.
+
+PASS 02 is implemented for ordinary execution with a temporary maximum of three buffer bindings.
+The eight-binding expansion, generic resident adapter, function-pointer transport and final parity
+qualification remain future work. See [PASS 02 results](pass02-results.md) for exact build and test
+evidence.
+
+## Pass 02 — typed registration and first ordinary kernel
+
+**Objective.** Prove the smallest complete developer-authored path: one `.cu` client defines an
+Independent body, binds Runtime-owned buffers and scalars, submits through `Runtime`, and receives
+ordinary stream completion through the existing `SubmissionHandle`/`wait()` protocol.
+
+**Boundary.** Add the public compile-time kernel descriptor, typed host binding types and ordinary
+launch thunk. Add a private type-erased bridge that enters the existing Runtime admission path. Do
+not alter persistent command execution in this pass.
+
+**Expected code areas.** `include/cudmgkrnl/kernel.hpp` for the public body descriptor, typed
+bindings and generated ordinary adapter; `include/cudmgkrnl/runtime.hpp` for the templated submit
+declaration; `src/runtime/runtime.cpp` for the private bridge, handle resolution,
+size/access/alias validation and pinning; a new `.cu` client test and its CMake/CTest registration.
+Add a small public E2E scenario only after the direct GPU test passes.
+
+**Invariants.** Runtime alone owns the stream and resolves BufferHandles. This bootstrap pass accepts
+at most three bound buffers to fit the current submission reference record; Pass 03 raises that
+bounded limit to the proposed eight without changing the public body model. Reject foreign, stale,
+released, undersized or wrongly typed bindings before launch. Pin every distinct bound allocation
+before enqueue and retain pins after launch errors or uncertain completion as required by existing
+failure handling. Bound arguments to 128 bytes/16-byte alignment. Preserve ordinary built-in
+command behavior and epoch submission rules.
+
+**Tests and qualification.** Compile-time positive and negative checks for body signature,
+unsupported argument types, the three-buffer bootstrap limit and pack size. Host contract cases for invalid handles, buffer extents,
+alias/access policy, queue exhaustion and submission ownership. GPU oracle test with irregular sizes,
+non-default scalar arguments, independent index coverage, ordinary completion, release rejection
+while in flight, and a second kernel after first completion. Run the focused test under Memcheck and
+Racecheck. Keep it on the existing serialized CUDA resource lock.
+
+**Completion conditions.** A standalone developer `.cu` translation unit builds against the public
+headers, runs a new computation through `Runtime::submit` without edits to built-in enums/switches,
+and verifies output and lifetime rejection. Ordinary built-ins and their existing tests are
+unchanged and pass the same focused build/test lane. No resident capability is claimed.
+
+## Pass 03 — generalize bounded submission references and ABI records
+
+**Objective.** Make Runtime's submission metadata represent typed binding lists without adding a
+second lifecycle authority or an unbounded host framework.
+
+**Boundary.** Raise the bootstrap binding limit from three to the designed eight by replacing the
+hard-coded three-entry reference representation with a bounded list of up to eight distinct handles.
+Store only the generic type-erased launch/payload metadata needed by the ordinary and future
+resident adapters. Keep operation-specific public descriptors working.
+
+**Expected code areas.** `src/execution/submission_records.hpp/.cpp`, Runtime reference acquisition
+and release in `src/runtime/runtime.cpp`, internal argument-pack definitions, host contract and
+fault/interleaving tests.
+
+**Invariants.** One submission record is still the identity and lifetime record. Deduplicate repeated
+handles before incrementing/decrementing in-flight counts. Allocation generations, bounded record
+reuse, queue capacity, epoch generation, terminal states and recovery behavior remain unchanged.
+No user data outlives its documented call or ring-slot lifetime; ordinary CUDA parameter data is
+copied at launch, and any persistent payload will be copied before ticket publication.
+
+**Tests and qualification.** Focused host tests for 0, 1, 3, 4, 8 and 9 bindings across the two
+limits, repeated handles,
+overflow-safe extent calculation and balanced reference release. GPU tests with multiple read
+buffers, rejected write aliasing, command failure handling and repeated record reuse. Run existing
+host lifecycle and focused ordinary API suites; do not claim full suite status unless run.
+
+**Completion conditions.** All accepted binding lists are bounded and all distinct handles have
+exactly one held reference from admission through confirmed completion. Existing API behavior and
+record generation semantics remain unchanged. No function-pointer resident dispatch is added here.
+
+## Pass 04 — qualify device entrypoint registration and CUDA device linking
+
+**Objective.** Complete the missing feasibility proof for a developer `__device__` entrypoint called
+indirectly from the actual persistent dispatcher and its mapped command ring.
+
+**Boundary.** Use an isolated test target first. Prove entrypoint pointer acquisition, transfer into a
+command payload, indirect invocation from a cooperative dispatcher, and final link of the static
+Runtime library with a separate client `.cu` body. Only after success, make the smallest CMake/device
+link property changes necessary. Do not add production Runtime submissions yet.
+
+**Expected code areas.** A new isolated experiment under `tests/kernel_api/` (not a production code
+path), `CMakeLists.txt`/target properties for separable CUDA compilation and deferred/final device
+link, and build notes in `docs/kernel-api/feasibility.md`.
+
+**Invariants.** Existing production target behavior, built-in command ABI, dispatcher ticket
+protocol, occupancy check, grid barriers and recovery remain unchanged during the experiment. No
+host function pointer is mistaken for a device function pointer. A failed/uncertain probe is a
+failed qualification, and no command is acknowledged as completed unless the actual device entry
+ran and the dispatcher publishes its ticket.
+
+**Tests and qualification.** Build separate runtime-dispatcher and client-body CUDA translation
+units with the intended CMake static-library topology and architecture list. Use at least two
+registered bodies with different argument packs; publish their device entrypoints through a mapped
+command record and compare results against host oracles. Check final device link, executable load,
+cooperative launch occupancy and function pointer validity. Run Compute Sanitizer Memcheck,
+Racecheck and Synccheck on the focused isolated cases. Record toolchain, GPU and exact commands.
+
+**Completion conditions.** A clean build from separate translation units and the static Runtime
+archive successfully calls each device entry through the mapped command protocol on the selected
+GPU, and sanitizer runs report no new hazards. If any condition fails, update the feasibility report
+with the exact blocker and choose a constrained alternative before modifying production dispatch.
+
+## Pass 05 — resident Runtime adapter for Independent bodies
+
+**Objective.** Submit the same compile-time body used by ordinary execution through the existing
+active epoch and bounded cooperative command ring.
+
+**Boundary.** Replace only the persistent built-in operation dispatch point for newly registered
+Independent bodies with the qualified generic entry/pack call. Preserve built-in operations and
+SumFloat's explicit collective branch. Thread validated argument data through the existing Runtime
+admission and completion records.
+
+**Expected code areas.** `src/cuda/persistent_dispatcher.hpp/.cu`, generated device-callable adapter
+header near `include/cudmgkrnl/mapping/`, Runtime submission/command construction in
+`src/runtime/runtime.cpp`, CMake device-link properties proven in Pass 04, and focused dispatcher
+tests under `tests/`.
+
+**Invariants.** One dispatcher and one Runtime lifecycle; one ring ticket per submission; command
+payload is fully written before release publication; no slot reuse before completion; each unique
+buffer stays pinned until completion is observed; CTA geometry passes existing cooperative
+occupancy validation; all CTAs preserve ticket selection, work completion and exit rendezvous;
+unknown entry and unresolved completion never become success.
+
+**Tests and qualification.** Compare the same new computation's ordinary and resident results over
+irregular sizes, multiple CTAs and repeated tickets. Test empty/idle transitions, ring-slot reuse,
+foreign/stale/undersized handles, in-flight release rejection, active epoch submission, drain,
+shutdown, and injected wait/drain recovery around real pending work. Run focused Racecheck,
+Memcheck and Synccheck and bounded repeated dispatcher runs. Confirm the existing built-in and
+SumFloat tests remain intact.
+
+**Completion conditions.** One public submission can use the same body in both Runtime modes and
+produce oracle-equal results. Ticket counts, completion counts and allocation pins settle exactly
+once under tested success and recovery paths. No per-kernel central enum or union arm is required.
+
+## Pass 06 — public contract and regression qualification
+
+**Objective.** Finalize the first supported kernel class as a stable public contract with examples,
+diagnostics and regression evidence.
+
+**Boundary.** Public docs, examples, validation messages and focused E2E/sanitizer coverage only.
+Do not add Block scope, collectives, PTX loading, generic shared memory or plugin discovery.
+
+**Expected code areas.** `docs/kernel-api/architecture.md`, `docs/kernel-api/feasibility.md`,
+`docs/kernel-api/implementation-plan.md`, `docs/testing.md`, a small public example under
+`examples/`, and the registered-kernel E2E/test sources.
+
+**Invariants.** Document only tested toolchains and hardware; keep CUDA errors distinct from
+completion; preserve API ownership checks, bounded work/argument limits, epoch retirement and
+failure retention. Tests that time out are not evidence of GPU completion.
+
+**Tests and qualification.** Build production and test libraries with supported architectures. Run
+host contract tests, focused registered-kernel ordinary/resident tests, selected E2E smoke and
+integration scenarios, and the relevant sanitizer profiles. Record passed, failed, skipped and
+unrun checks separately and include exact toolchain/device context.
+
+**Completion conditions.** The example builds solely against public headers, both execution modes
+are covered by repeatable oracle tests, sanitizer results are attached to the supported contract,
+and all unsupported synchronization/features are explicit in public docs. A wider performance claim
+requires separately designed measurements and is not a completion condition for the API.

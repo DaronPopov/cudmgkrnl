@@ -1,0 +1,242 @@
+# Programmable kernel API architecture
+
+## Status and source of truth
+
+This document records the proposed extensibility architecture and the current implementation
+boundary. PASS 02 implements compile-time registered Independent kernels through ordinary CUDA
+execution. Resident registered-kernel dispatch, device-function-pointer transport and the planned
+eight-buffer generalization are not implemented. The current source is authoritative where design
+and implementation differ.
+
+The source map below is sufficient to understand this design without earlier phase reports:
+
+| Concern | Current source |
+|---|---|
+| Public handles, descriptors, Runtime and epochs | `include/cudmgkrnl/runtime.hpp` |
+| Public typed kernel API and ordinary adapter templates | `include/cudmgkrnl/kernel.hpp` |
+| Mapping geometry, contexts and scope contracts | `include/cudmgkrnl/mapping/{geometry,context,contract,kernel,workload,reduction}.hpp` |
+| Lifecycle, admission, validation, pinning, completion and recovery | `src/runtime/runtime.cpp` |
+| Bounded submission identities | `src/execution/submission_records.{hpp,cpp}` |
+| Pool-backed allocation owner | `src/memory/device_allocation.{hpp,cpp}` |
+| Current device command ABI and persistent ring | `src/cuda/persistent_dispatcher.hpp` |
+| Built-in device operation switch and bodies | `src/cuda/mapped_operations.cuh` |
+| Ordinary CUDA kernel launches | `src/cuda/kernels.cu` |
+| Cooperative resident dispatcher and collective reduction | `src/cuda/persistent_dispatcher.cu`, `src/cuda/reduction.cuh` |
+| Raw-pointer mapping experiment | `src/mapping/experimental_dispatch.{hpp,cu}`, `tests/mapping/mapping_gpu_tests.cu` |
+| CUDA build and test targets | `CMakeLists.txt`, `CMakePresets.json`, `tests/CMakeLists.txt`, `docs/testing.md` |
+
+`docs/architecture.md` is the current architecture overview. Some of its linked historical reports
+are absent in this checkout; this design relies on the source and the current overview, not on those
+reports.
+
+## Current path and ownership boundary
+
+`Runtime::start()` selects the configured device, creates one nonblocking stream and a device-local
+CUDA memory pool, then admits operations. `allocate()` creates and registers a pool allocation before
+returning an opaque `BufferHandle` containing runtime identity, slot and generation. Host upload and
+download resolve the handle inside Runtime and use the owned stream. Public APIs do not return device
+pointers or the stream.
+
+For ordinary submissions, `Runtime::submit` validates the descriptor, checks handle owner/generation,
+buffer size, aliases, operation shape and queue capacity under the Runtime mutex. It resolves the
+owned allocation addresses, increments per-allocation in-flight references, creates a bounded
+submission record, and enqueues a kernel on the owned stream. A successful launch is not observed
+completion: `wait()`/`synchronize()` confirm stream completion before records settle and references
+are released. A CUDA failure leaves work failed or unconfirmed; it is not silently reported as
+success.
+
+For resident submissions, `begin_epoch()` allocates a mapped pinned `PersistentCommandRing`, gets
+its device mapping, and launches one cooperative grid on the Runtime stream. Submission validates
+the same runtime-owned handles, pins their allocations, writes a command into the bounded ring and
+publishes a release-ordered ticket. The device leader broadcasts each ticket through grid barriers;
+all resident CTAs execute the command and rendezvous before the leader publishes completion. Host
+`wait()` observes completed tickets. Drain publishes stop, waits for kernel exit and stream
+synchronization, verifies all published commands settled, and only then frees the mapped ring and
+retires the epoch. On uncertain exit, GPU-visible resources stay retained for recovery.
+
+The persistent command ring currently contains `DeviceCommand { operation, logical_block_size,
+element_count, union arguments }`, with a fixed 48-byte ABI, and a fixed `DeviceOperation` enum. The
+ring itself is mapped pinned host storage, not the CUDA pool. Pool allocations remain live and pinned
+through each submission until the above completion boundary.
+
+## Actual generic seams and operation coupling
+
+The `mapping` headers already describe a body type and execution scope: `MappedKernel<Body, Scope>`,
+`IndependentContext`, `BlockContext` and `PersistentCompatible`. They are compile-time declarations,
+not an extensible Runtime registration or submission facility. The current `MappedWorkloadDescriptor`
+still has `Operation::{Saxpy,ClampedAffine}` and a fixed set of fields. Its runtime submit path
+validates those identities and builds a specific `DeviceCommand`.
+
+The isolated `mapping::experimental` path accepts a raw-pointer `Command` and has separate switches
+in the ordinary and one-CTA resident kernels. It validates null pointers and geometry, but has no
+Runtime identity, generation checks, access declaration, buffer pinning, bounded Runtime submission
+record or epoch completion protocol. It demonstrates shared body logic and two launch adapters; it
+does not supply the public API or the existing persistent dispatcher.
+
+Operation-specific coupling in the production path is present in:
+
+1. `runtime.hpp`: `WorkloadOperation`, `WorkloadDescriptor`, and overloads for mapped workloads and
+   `SumFloatDescriptor`.
+2. `runtime.cpp`: per-operation shape/access/alias validation, resolved-pointer packing, and separate
+   submission implementations.
+3. `persistent_dispatcher.hpp`: `DeviceOperation`, four argument structures, an argument union and
+   fixed size/offset assertions.
+4. `mapped_operations.cuh`: central `switch` and body invocation for AddFloat, SAXPY and
+   ClampedAffine.
+5. `persistent_dispatcher.cu`: a separate SumFloat branch with CTA partials and grid-wide
+   synchronization, plus SAXPY-specific test observation code.
+6. `kernels.cu`: ordinary mapped kernel launches the central device switch; AddFloat and SumFloat
+   have separate launch functions.
+7. `SubmissionRecord`: separate built-in descriptor storage and a fixed three-handle reference
+   array.
+
+The queue, submission identity, epoch, completion observation, recovery and allocation pinning are
+operation-independent in responsibility, though reference storage and record payload representation
+currently have fixed operation assumptions. Kernel execution itself is not generic today.
+
+## Proposed authoring model and API
+
+Use a compile-time kernel body plus typed buffer/scalar bindings. A developer writes one ordinary
+CUDA C++ device-callable functor, with no host/device byte serialization code:
+
+```cpp
+struct Scale {
+  using contract = cudmgkrnl::mapping::IndependentContract;
+
+  __device__ void operator()(cudmgkrnl::mapping::IndependentContext i,
+                             const float* input, float* output, float factor) const {
+    const auto n = i.global_index();
+    output[n] = input[n] * factor;
+  }
+};
+
+auto scale = cudmgkrnl::make_kernel<Scale>();
+auto submission = runtime.submit(
+    scale, cudmgkrnl::mapping::LogicalGeometry{count, 128},
+    cudmgkrnl::read<float>(input), cudmgkrnl::write<float>(output),
+    cudmgkrnl::scalar(0.5F));
+runtime.wait(submission);
+```
+
+This is an API sketch, not compile-verified spelling. `make_kernel<Body>()` returns a small
+compile-time registration descriptor. `read<T>`, `write<T>` and `read_write<T>` are host-side
+bindings containing only a `BufferHandle` and access intent. `scalar(value)` marks a by-value scalar.
+The body signature is checked against the binding pack during NVCC compilation. The body type is
+stateless and trivially copyable; all invocation state arrives through typed arguments. Body and
+submission templates are instantiated in a CUDA-compiled client translation unit, or in a registered
+`.cu` unit linked into the executable.
+
+`Runtime::submit` remains the only admission authority. Its template front end passes bounded
+binding metadata, a call-local typed argument tuple and the generated launcher to a private Runtime
+submission bridge. The bridge enumerates binding metadata, resolves and validates handles, checks
+all requested byte extents,
+deduplicates repeated handles for pin accounting, applies queue and epoch admission, pins each
+unique allocation, and invokes the generated execution adapter while holding the existing
+serialization boundary. The host user never receives a device pointer. The device body receives
+resolved pointers only as individual typed kernel parameters.
+
+PASS 02 currently supports at most 3 buffer bindings, matching the existing
+`SubmissionRecord::references` capacity without introducing a second reference authority. It checks
+the 128-byte argument payload and 16-byte alignment limits at compile time and again at the Runtime
+bridge. Runtime validates each required extent before admission. PASS 03 may raise the binding limit
+to 8 by safely generalizing that same record's reference array; do not assume eight bindings are
+accepted by this implementation.
+
+The generated device parameter list contains only resolved device pointers and by-value scalar
+fields. They are passed as individual CUDA kernel parameters, not serialized from the host binding
+tuple. A compile-time layout calculation bounds their aggregate parameter size to 128 bytes and
+their maximum alignment to 16. The initial API accepts arithmetic scalar types up to 64 bits, not
+host references, strings, owning objects, host pointers or arbitrary nested pointers. Buffer
+pointers are generated from validated bindings, never supplied as pointer-valued scalar arguments.
+CUDA copies ordinary launch parameter values during the launch call. Future resident parameters
+would need to be copied into a command slot before ticket publication and retained until safe reuse.
+
+## Registration and dispatch
+
+Registration is static and executable-local: the body type is compiled into adapters in the CUDA
+client translation unit. `mapping::make_kernel<Body>()` returns a descriptor with compile-time scope
+metadata. The ordinary host launcher thunk and device body are instantiated in that `.cu` unit; no
+runtime module loader, mutable global operation enum, plugin discovery service or second scheduler
+is added. Registration does not itself admit buffers or work.
+
+The ordinary adapter is a templated `__global__` wrapper compiled for the body. It uses the Runtime
+stream supplied internally, launches a bounded grid, checks each physical index against
+`work_items`, constructs `IndependentContext`, and calls the body. This host-callable launcher
+thunk can be passed through the private submission bridge; it is not a CUDA device function pointer.
+
+The resident adapter must be a `__device__` callable entrypoint, not a `__global__` kernel.
+The existing resident kernel cannot launch an arbitrary developer `__global__` kernel from device
+code. The candidate is an indirect device call: a command carries a device function pointer plus
+the generic packed arguments; each CTA invokes that entry for its striped logical indices. The
+existing leader/ticket selection, grid rendezvous, completion publication and retirement stay in
+the persistent dispatcher. Only command execution changes. The candidate requires relocatable
+device code and final device linking. It is source-and-probe feasible but not integrated or fully
+qualified; see [feasibility](feasibility.md).
+
+The Runtime is the only scheduler and completion authority. Each accepted command still consumes
+one bounded submission record, one ring ticket and the existing allocation pins. The device entry
+does not publish completion or release ownership itself.
+
+## First execution and synchronization contract
+
+The first public contract is `Independent`: the body is called once for every logical index in
+`[0, work_items)`, with no ordering between calls. Out-of-range indices are never invoked.
+`LogicalGeometry::logical_block_size` keeps its current meaning in `IndependentContext`:
+`thread_index = index % logical_block_size`, `block_index = index / logical_block_size`.
+It describes logical grouping only; it is not the physical CUDA block size.
+
+The first physical launch uses 128 threads per block, matching the current mapped launcher and
+resident dispatcher. Ordinary execution covers the domain with a grid. Resident execution stripes
+it with `gridDim.x * blockDim.x` and lets each resident thread visit successive indices. CTA count
+for resident work remains the already configured, occupancy-checked cooperative grid. The body is
+called in the same logical-index order per thread in either adapter, but cross-thread ordering is
+unspecified; algorithms must not rely on which thread/CTA owns an index.
+
+Independent bodies may not use block or grid barriers, shared memory, cooperative groups, or
+cross-invocation synchronization. They may not return early in a way that strands a collective
+because this class has no collectives. There is no promised block mapping, warp layout, lane identity,
+or shared-memory allocation. `BlockContext` and `ExecutionScope::Block` are not exposed in version
+one. `SumFloat` remains its existing explicit collective operation; its reduction algorithm is not
+generalized by this API.
+
+The scope trait is a compile-time declaration and API contract, not a sandbox: CUDA C++ cannot stop a
+body from calling an unsupported intrinsic or accessing memory outside its declared bindings. The
+author remains responsible for device-side indexing and for race-free semantics. Runtime enforces
+ownership, bounds metadata and lifetime, not arbitrary kernel memory safety.
+
+## EBU, access, lifetime and aliasing
+
+Every device-visible buffer parameter originates in `BufferHandle`. Runtime validates runtime
+identity, slot, generation, live allocation state and minimum byte extent before resolving its
+pointer. Each distinct bound handle is pinned before dispatch and remains pinned through ordinary
+stream completion or persistent ticket observation. Failed waits and unresolved dispatcher exit
+retain the pins. `release()` continues to reject buffers with outstanding submissions. The
+allocation pool, stream, submission records and epochs remain under the existing Runtime authority.
+
+Bindings declare `Read`, `Write` or `ReadWrite` access. Access declarations support validation and
+future diagnostics; they do not prove that the body honors its declared access. PASS 02 rejects two
+bindings to the same allocation if either binding is write-capable. Repeated read-only bindings are
+allowed and resolve to the same device address while holding one in-flight reference. Disjoint
+subranges and cross-handle alias analysis are out of scope initially. Scalar arguments reject C++
+pointer types. Function-local/static CUDA globals and raw pointers obtained outside the binding API
+remain outside Runtime ownership guarantees and are unsupported by the public contract.
+
+## Ordinary and resident parity
+
+PASS 02 compiles one body definition into an ordinary templated global-kernel adapter. Registered
+kernels are rejected while the persistent dispatcher is active; they are never routed to a built-in
+operation or silently sent through an unimplemented resident path. A future resident adapter may
+call the same body through a device-callable entrypoint, but that integration is unimplemented.
+Runtime lifecycle and existing built-ins remain unchanged. No resident support is claimed.
+
+## Explicitly unsupported in the first API
+
+- Runtime compilation, PTX/JIT module loading, binary plugins and cross-process code registration.
+- User `__global__` kernels as resident entries or nested kernel launches.
+- Block/grid collectives, barriers, shared memory, dynamic shared memory and generalized reduction.
+- Raw host device pointers, arbitrary pointer arguments, unmanaged allocation, and cross-Runtime
+  buffer ownership.
+- Unbounded argument payloads, unbounded binding counts, arbitrary C++ object serialization,
+  exceptions/virtual dispatch in device bodies, and opaque host-owned argument lifetimes.
+- Preemption, cancellation of executing device bodies, or any relaxation of uncertain-completion
+  recovery.

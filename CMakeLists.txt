@@ -137,6 +137,15 @@ if(BUILD_TESTING)
   set_tests_properties(cudmgkrnl_runtime_mapping_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_MAPPING})
 
+  add_executable(cudmgkrnl_kernel_api_gpu_tests tests/kernel_api/kernel_api_gpu_tests.cu)
+  target_link_libraries(cudmgkrnl_kernel_api_gpu_tests PRIVATE cudmgkrnl_runtime CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_gpu_tests PRIVATE cxx_std_20)
+  set_target_properties(cudmgkrnl_kernel_api_gpu_tests PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}")
+  add_test(NAME cudmgkrnl_kernel_api_gpu COMMAND cudmgkrnl_kernel_api_gpu_tests)
+  set_tests_properties(cudmgkrnl_kernel_api_gpu PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+
   add_executable(cudmgkrnl_e2e
     tests/e2e/main.cpp
     tests/e2e/support/scenario_support.cpp
