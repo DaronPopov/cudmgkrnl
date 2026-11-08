@@ -6,10 +6,10 @@ Runtime lifecycle remain the baseline; no pass replaces their implementations as
 the new API.
 
 PASS 02 established ordinary execution with a temporary maximum of three buffer bindings. PASS 03
-has generalized the submission record and ordinary API to eight bindings. Resident dispatch,
-function-pointer transport and ordinary/resident parity remain future work. See
-[PASS 02 results](pass02-results.md) and [PASS 03 results](pass03-results.md) for qualification
-evidence.
+generalized the submission record and ordinary API to eight bindings. PASS 04 qualified indirect
+device-function dispatch in an isolated cooperative probe, but did not add production resident
+submissions or ordinary/resident parity. See [PASS 02 results](pass02-results.md),
+[PASS 03 results](pass03-results.md), and [PASS 04 results](pass04-results.md).
 
 ## Pass 02 — typed registration and first ordinary kernel
 
@@ -83,7 +83,14 @@ counter-overflow checks precede pin acquisition. Queue insertion rollback calls 
 Runtime-owned record release routine. Generic resident dispatch, zero-buffer developer kernels and
 fault-injected allocator-counter overflow remain deferred or unsupported.
 
-## Pass 04 — qualify device entrypoint registration and CUDA device linking
+## PASS 04 — qualify device entrypoint registration and CUDA device linking
+
+**Outcome.** Qualified the isolated feasibility target on CUDA 13.4.92 / RTX 3070 (sm_86), including
+separate client and dispatcher CUDA archives, device pointer acquisition/transport, indirect calls,
+cooperative CTA synchronization, ring reuse and Memcheck/Racecheck/Synccheck. See
+[PASS 04 results](pass04-results.md). Production Runtime targets and submission semantics remain
+unchanged. PASS 05 may begin the production adapter using the proven target topology, while retaining
+all Runtime admission, pinning, completion and recovery authority.
 
 **Objective.** Complete the missing feasibility proof for a developer `__device__` entrypoint called
 indirectly from the actual persistent dispatcher and its mapped command ring.

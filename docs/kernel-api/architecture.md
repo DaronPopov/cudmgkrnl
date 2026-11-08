@@ -174,9 +174,11 @@ The existing resident kernel cannot launch an arbitrary developer `__global__` k
 code. The candidate is an indirect device call: a command carries a device function pointer plus
 the generic packed arguments; each CTA invokes that entry for its striped logical indices. The
 existing leader/ticket selection, grid rendezvous, completion publication and retirement stay in
-the persistent dispatcher. Only command execution changes. The candidate requires relocatable
-device code and final device linking. It is source-and-probe feasible but not integrated or fully
-qualified; see [feasibility](feasibility.md).
+the persistent dispatcher. Only command execution changes. Pass04 demonstrates the mechanism in
+an isolated cooperative probe using separate CUDA translation units, a static Runtime archive,
+mapped command publication and two device entries. Generic resident submissions are not integrated
+into production Runtime; that remains Pass05 work. See [feasibility](feasibility.md) and
+[Pass04 results](pass04-results.md) for exact evidence and limits.
 
 The Runtime is the only scheduler and completion authority. Each accepted command still consumes
 one bounded submission record, one ring ticket and the existing allocation pins. The device entry

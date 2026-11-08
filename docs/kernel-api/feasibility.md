@@ -23,7 +23,7 @@ switches.
 |---|---|---|
 | Compile-time body + ordinary launch template | Instantiate a typed `__global__` adapter in the developer's CUDA translation unit. Runtime invokes a host launcher thunk on its own stream after admission. | Recommended for ordinary execution. Fits C++ templates, typed arguments and the existing stream lifecycle. Does not solve resident dispatch alone. |
 | Compile-time central operation table/switch | Add every body to a generated template table or switch compiled into the resident kernel. | Rejected as the primary extension mechanism. A hand-maintained central table still changes for every kernel; code generation would add another registration/build system. It is acceptable only as a temporary diagnostic. |
-| Device-callable function pointer | Compile a typed body wrapper as `__device__` code and have the resident kernel indirectly call it with a generic invocation pack. | Recommended resident candidate. The call target is a `__device__` function, not a `__global__` kernel. It removes the operation-specific central switch while preserving the resident kernel's existing ticket and completion protocol. RDC/device-link and command transport requirements apply. Core integration remains unqualified. |
+| Device-callable function pointer | Compile a typed body wrapper as `__device__` code and have the resident kernel indirectly call it with a generic invocation pack. | Selected for the first resident Independent adapter. Pass04 qualifies it in an isolated cooperative probe on CUDA 13.4.92 / sm_86, including separate `.cu` objects, static archives, final device link, host acquisition of device entry addresses, mapped command transport and sanitizer checks. Production Runtime integration remains unqualified and is Pass05 work. |
 | Runtime module loading/PTX JIT | Load a separately compiled module and resolve a device entry at runtime. | Rejected for this phase. It creates module lifetime, code identity, relocation, versioning and registration questions that the current executable-local static runtime does not need. Revisit only for an explicit dynamic plugin requirement. |
 
 ### `__global__` and `__device__` boundary
@@ -43,36 +43,32 @@ static library with the built-in dispatcher and kernels. A client-provided devic
 indirectly called by the dispatcher crosses CUDA translation units and needs relocatable device
 code plus a final device-link step that includes both the runtime and client device objects. The
 build must defer device linking for the static runtime archive and resolve device symbols in the
-final executable; the consumer target also needs CUDA device-link participation. The exact CMake
-target properties and link behavior must be proven by an integration target before adopting this
-design.
+final executable; the consumer target also needs CUDA device-link participation. Pass04 demonstrates
+this topology in an isolated target: both CUDA static archives use `CUDA_SEPARABLE_COMPILATION ON`
+and `CUDA_RESOLVE_DEVICE_SYMBOLS OFF`, while the final CUDA-aware executable uses separable
+compilation and `CUDA_RESOLVE_DEVICE_SYMBOLS ON`, targeting configured architecture 86. This is
+probe evidence; production Runtime target properties remain unchanged.
 
 No assumption is made that an ordinary host function pointer is callable on the device. The resident
 command field must carry a valid device function pointer value or a bounded table index whose table
-contains such pointers. A proposed minimal layout is a device entry pointer plus a fixed aligned
-argument byte array, with compile-time pack checks. The command ABI must be versioned/asserted and
-must remain valid in mapped host memory on every supported target. The pointer's acquisition,
-device/Runtime association, function lifetime, and whether a host-published mapped command can
-safely carry that value are unverified in the integrated design.
+contains such pointers. The probe uses a device entry pointer plus a fixed, 16-byte-aligned 128-byte
+argument payload. Host code obtains entry values with `cudaMemcpyFromSymbol` from device variables
+initialized to `__device__` function addresses; it never casts host function pointers. It copies the
+entry into mapped ring memory, and the dispatcher records the observed bits for host comparison.
+This worked for two entries in the tested executable/device lifetime. Multi-device/context
+association and portability to other architectures remain unqualified.
 
 ## Isolated experiment and evidence
 
-An isolated probe was written under `/tmp` (no repository or production source edits) and compiled
-with the installed CUDA 13.4.92 compiler for `sm_86`, `-std=c++20 -rdc=true`. The probe placed a
-device function pointer in device storage, made an indirect call in a kernel, and executed on the
-available NVIDIA GeForce RTX 3070. It returned the expected value `42`.
-
-A second probe put the device function definition and the indirect-calling dispatcher in separate
-`.cu` translation units, with host launch/readback code in a `.cpp` translation unit. The three
-translation units were compiled and device-linked together with `nvcc -rdc=true`; the kernel again
-returned `42`. This verifies basic CUDA 13.4 compilation, final device linking and cross-translation-
-unit indirect device invocation on this target.
-
-It does **not** verify all pieces needed by `cudmgkrnl`: retrieving a client entrypoint's device
-function pointer for host publication, passing that pointer in the mapped `PersistentCommandRing`,
-indirect calls with the proposed argument pack, multiple independently registered entries, CMake's
-static-library device-link integration, or the resident dispatcher under Compute Sanitizer. These
-are the first resident qualification experiment, not assumed facts. No sanitizer command was run.
+The repository probe is under `tests/kernel_api/resident_probe/`. It links the production
+`cudmgkrnl_runtime` archive, a separately compiled dispatcher `.cu` archive, and a client `.cu`
+archive into a CUDA-aware CXX executable. The client defines two device bodies and exports actual
+device entrypoint addresses with `cudaMemcpyFromSymbol`. Both are invoked indirectly by a cooperative
+multi-CTA persistent kernel after publication in mapped memory. The different packs include an
+80-byte / 16-byte-aligned pack containing seven distinct input pointers, one output pointer, and two
+scalars. Detailed commands and results are in [PASS 04 results](pass04-results.md). The probe does
+not establish production adapter correctness, multi-device pointer validity, or arbitrary CUDA
+feature support in Independent bodies.
 
 ## Existing geometry and synchronization evidence
 
