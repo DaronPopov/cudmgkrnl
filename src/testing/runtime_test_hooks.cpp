@@ -8,7 +8,7 @@ std::mutex mutex;
 std::condition_variable contention_cv;
 unsigned contention_count = 0;
 bool armed[12]{};
-Gate* gates[5]{};
+Gate* gates[6]{};
 }
 
 bool Gate::wait_until_reached(std::chrono::milliseconds timeout) {

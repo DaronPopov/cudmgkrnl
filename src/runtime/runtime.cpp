@@ -831,10 +831,8 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
   auto& input_a = lookup(workload.input_a.slot_, workload.input_a.generation_, workload.input_a.owner_);
   auto& input_b = lookup(workload.input_b.slot_, workload.input_b.generation_, workload.input_b.owner_);
   auto& output = lookup(workload.output.slot_, workload.output.generation_, workload.output.owner_);
-  if (workload.input_a.slot_ == workload.input_b.slot_ &&
-      workload.input_a.generation_ == workload.input_b.generation_ &&
-      input_a.in_flight > std::numeric_limits<std::size_t>::max() - 2)
-    throw std::overflow_error("Buffer submission reference count overflow");
+  const bool inputs_alias = workload.input_a.slot_ == workload.input_b.slot_ &&
+                            workload.input_a.generation_ == workload.input_b.generation_;
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
 
   const auto record_index = impl_->submissions.acquire_reusable();
@@ -842,15 +840,19 @@ SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
   record.references_held = true;
   record.status = SubmissionState::Submitted;
   record.workload = workload;
-  record.references = {workload.input_a, workload.input_b, workload.output};
-  record.reference_count = 3;
+  record.references = inputs_alias
+      ? std::array<BufferHandle, detail::SubmissionRecord::reference_capacity>{
+            workload.input_a, workload.output}
+      : std::array<BufferHandle, detail::SubmissionRecord::reference_capacity>{
+            workload.input_a, workload.input_b, workload.output};
+  record.reference_count = static_cast<std::uint8_t>(inputs_alias ? 2 : 3);
   record.mapped = false;
   record.error.clear();
   record.persistent = persistent;
   record.epoch_generation = epoch_generation;
   record.persistent_ticket = 0;
   ++input_a.in_flight;
-  ++input_b.in_flight;
+  if (!inputs_alias) ++input_b.in_flight;
   ++output.in_flight;
   record.status = SubmissionState::Admitted;
   impl_->queue.push_back(record_index);
@@ -1027,8 +1029,9 @@ SubmissionHandle Runtime::submit_kernel_impl(
   const auto blocks = work_items / threads + (work_items % threads != 0);
   if (blocks > max_grid_x)
     throw std::out_of_range("Registered kernel exceeds the bounded CUDA grid size");
-  if (!handles || !element_sizes || !access_modes || binding_count == 0 || binding_count > 3)
-    throw std::invalid_argument("Registered kernels require one to three buffer bindings");
+  if (!handles || !element_sizes || !access_modes || binding_count == 0 ||
+      binding_count > detail::SubmissionRecord::reference_capacity)
+    throw std::invalid_argument("Registered kernels require one to eight buffer bindings");
   if (!host_arguments || !launch)
     throw std::invalid_argument("Registered kernel is missing its typed argument adapter");
   if (argument_size == 0 || argument_size > 128 ||
@@ -1036,7 +1039,7 @@ SubmissionHandle Runtime::submit_kernel_impl(
       (argument_alignment & (argument_alignment - 1)) != 0)
     throw std::invalid_argument("Registered kernel argument payload violates its bounded ABI");
 
-  std::array<std::size_t, 3> required_bytes{};
+  std::array<std::size_t, detail::SubmissionRecord::reference_capacity> required_bytes{};
   for (std::size_t i = 0; i < binding_count; ++i) {
     if (element_sizes[i] == 0 ||
         (access_modes[i] != AccessMode::Read && access_modes[i] != AccessMode::Write &&
@@ -1060,9 +1063,9 @@ SubmissionHandle Runtime::submit_kernel_impl(
   if (impl_->queue.size() >= impl_->config.submission_capacity)
     throw std::length_error("Workload submission queue is full");
 
-  std::array<Impl::Slot*, 3> slots{};
-  std::array<BufferHandle, 3> references{};
-  std::array<void*, 3> resolved{};
+  std::array<Impl::Slot*, detail::SubmissionRecord::reference_capacity> slots{};
+  std::array<BufferHandle, detail::SubmissionRecord::reference_capacity> references{};
+  std::array<void*, detail::SubmissionRecord::reference_capacity> resolved{};
   std::size_t reference_count = 0;
   for (std::size_t i = 0; i < binding_count; ++i) {
     const auto handle = handles[i];
@@ -1106,20 +1109,37 @@ SubmissionHandle Runtime::submit_kernel_impl(
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
   const auto record_index = impl_->submissions.acquire_reusable();
   auto& record = impl_->submissions.at(record_index);
-  record.references_held = true;
+  record.references_held = false;
   record.status = SubmissionState::Submitted;
   record.workload = {};
   record.mapped_workload = {};
   record.mapped = false;
   record.references = references;
-  record.reference_count = static_cast<std::uint8_t>(reference_count);
+  record.reference_count = 0;
   record.error.clear();
   record.persistent = false;
   record.epoch_generation = 0;
   record.persistent_ticket = 0;
-  for (std::size_t i = 0; i < reference_count; ++i) ++slots[i]->in_flight;
-  record.status = SubmissionState::Admitted;
-  impl_->queue.push_back(record_index);
+  // All handles, extents, aliases, queue capacity, record availability, and
+  // counter overflow have been checked before the first pin is acquired. Keep
+  // the acquired prefix in the record so every exception rolls it back through
+  // the same Runtime-owned release path.
+  try {
+    for (std::size_t i = 0; i < reference_count; ++i) {
+      ++slots[i]->in_flight;
+      record.references_held = true;
+      ++record.reference_count;
+#ifdef CUDMGKRNL_TESTING
+      testing::checkpoint(testing::Point::RegisteredReferenceAcquired);
+#endif
+    }
+    record.status = SubmissionState::Admitted;
+    impl_->queue.push_back(record_index);
+  } catch (...) {
+    impl_->release_references(record);
+    record.status = SubmissionState::Cancelled;
+    throw;
+  }
   record.status = SubmissionState::Executing;
 
   const auto launch_error = static_cast<cudaError_t>(launch(

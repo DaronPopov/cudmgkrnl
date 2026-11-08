@@ -85,6 +85,7 @@ if(BUILD_TESTING)
     POSITION_INDEPENDENT_CODE ON)
 
   add_executable(cudmgkrnl_runtime_host_tests tests/host/runtime_contract_tests.cpp)
+  target_include_directories(cudmgkrnl_runtime_host_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(cudmgkrnl_runtime_host_tests PRIVATE cudmgkrnl_runtime)
   target_compile_features(cudmgkrnl_runtime_host_tests PRIVATE cxx_std_20)
 
@@ -145,6 +146,34 @@ if(BUILD_TESTING)
   add_test(NAME cudmgkrnl_kernel_api_gpu COMMAND cudmgkrnl_kernel_api_gpu_tests)
   set_tests_properties(cudmgkrnl_kernel_api_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+  add_executable(cudmgkrnl_kernel_api_admission_fault_tests
+    tests/kernel_api/kernel_api_admission_fault_tests.cu)
+  target_include_directories(cudmgkrnl_kernel_api_admission_fault_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/testing)
+  target_compile_definitions(cudmgkrnl_kernel_api_admission_fault_tests PRIVATE
+    CUDMGKRNL_TESTING=1)
+  target_link_libraries(cudmgkrnl_kernel_api_admission_fault_tests PRIVATE
+    cudmgkrnl_runtime_test CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_admission_fault_tests PRIVATE cxx_std_20)
+  set_target_properties(cudmgkrnl_kernel_api_admission_fault_tests PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}")
+  add_test(NAME cudmgkrnl_kernel_api_admission_fault
+    COMMAND cudmgkrnl_kernel_api_admission_fault_tests)
+  set_tests_properties(cudmgkrnl_kernel_api_admission_fault PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+  find_program(CUDMGKRNL_COMPUTE_SANITIZER NAMES compute-sanitizer
+    HINTS "${CUDAToolkit_BIN_DIR}")
+  if(CUDMGKRNL_COMPUTE_SANITIZER)
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_kernel_api_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_gpu_tests>)
+      set_tests_properties(cudmgkrnl_kernel_api_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+    endforeach()
+  endif()
 
   add_executable(cudmgkrnl_e2e
     tests/e2e/main.cpp

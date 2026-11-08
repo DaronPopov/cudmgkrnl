@@ -1,4 +1,5 @@
 #include "cudmgkrnl/runtime.hpp"
+#include "execution/submission_records.hpp"
 
 #include <cstdio>
 #include <limits>
@@ -26,6 +27,28 @@ bool rejects(F&& operation) {
 }  // namespace
 
 int main() {
+  using cudmgkrnl::detail::SubmissionRecord;
+  static_assert(SubmissionRecord::reference_capacity == 8);
+  SubmissionRecord empty_record;
+  if (empty_record.reference_count != 0 || empty_record.references_held ||
+      empty_record.references.size() != 8) {
+    std::fprintf(stderr, "Submission record did not start with an empty eight-slot reference set\n");
+    return 1;
+  }
+  cudmgkrnl::detail::SubmissionRecords records;
+  records.initialize(1);
+  const auto initial_index = records.acquire_reusable();
+  auto& initial_record = records.at(initial_index);
+  initial_record.status = cudmgkrnl::SubmissionState::Completed;
+  const auto initial_generation = initial_record.generation;
+  const auto reused_index = records.acquire_reusable();
+  const auto& reused_record = records.at(reused_index);
+  if (reused_index != initial_index || reused_record.generation != initial_generation + 1 ||
+      reused_record.reference_count != 0 || reused_record.references_held) {
+    std::fprintf(stderr, "Empty submission record did not reuse with a new generation\n");
+    return 1;
+  }
+
   cudmgkrnl::Runtime runtime;
   if (runtime.is_running() || runtime.device_id() != 0 || !rejects_sync(runtime)) {
     std::fprintf(stderr, "Constructed runtime did not enforce pre-admission state\n");

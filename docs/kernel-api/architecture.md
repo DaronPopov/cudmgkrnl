@@ -4,9 +4,10 @@
 
 This document records the proposed extensibility architecture and the current implementation
 boundary. PASS 02 implements compile-time registered Independent kernels through ordinary CUDA
-execution. Resident registered-kernel dispatch, device-function-pointer transport and the planned
-eight-buffer generalization are not implemented. The current source is authoritative where design
-and implementation differ.
+execution. PASS 03 widens ordinary registered-kernel bindings and the shared submission record to
+eight distinct allocation references. Resident registered-kernel dispatch and device-function-pointer
+transport are not implemented. The current source is authoritative where design and implementation
+differ.
 
 The source map below is sufficient to understand this design without earlier phase reports:
 
@@ -87,8 +88,8 @@ Operation-specific coupling in the production path is present in:
    synchronization, plus SAXPY-specific test observation code.
 6. `kernels.cu`: ordinary mapped kernel launches the central device switch; AddFloat and SumFloat
    have separate launch functions.
-7. `SubmissionRecord`: separate built-in descriptor storage and a fixed three-handle reference
-   array.
+7. `SubmissionRecord`: separate built-in descriptor storage and a fixed eight-handle reference
+   array shared by all submission paths.
 
 The queue, submission identity, epoch, completion observation, recovery and allocation pinning are
 operation-independent in responsibility, though reference storage and record payload representation
@@ -135,12 +136,16 @@ unique allocation, and invokes the generated execution adapter while holding the
 serialization boundary. The host user never receives a device pointer. The device body receives
 resolved pointers only as individual typed kernel parameters.
 
-PASS 02 currently supports at most 3 buffer bindings, matching the existing
-`SubmissionRecord::references` capacity without introducing a second reference authority. It checks
-the 128-byte argument payload and 16-byte alignment limits at compile time and again at the Runtime
-bridge. Runtime validates each required extent before admission. PASS 03 may raise the binding limit
-to 8 by safely generalizing that same record's reference array; do not assume eight bindings are
-accepted by this implementation.
+PASS 03 supports at most 8 logical buffer bindings and 8 distinct allocation references in a
+submission record. Repeated read-only handles count as multiple logical bindings, but resolve to one
+distinct handle and hold exactly one submission-level in-flight reference. The limit applies to
+logical bindings before deduplication, so aliases cannot be used to exceed eight. Runtime checks the
+128-byte argument payload and 16-byte alignment limits at compile time and again at the bridge. The
+internal reference list is inline; increasing its capacity does not allocate per binding.
+The public Independent contract continues to require at least one buffer binding: a scalar-only body
+has no Runtime-owned output or observable result under this contract. Submission records themselves
+allow zero held references. Buffer handles currently identify whole allocations, so separate handles
+that alias one allocation are not representable; repeated logical references use the same handle.
 
 The generated device parameter list contains only resolved device pointers and by-value scalar
 fields. They are passed as individual CUDA kernel parameters, not serialized from the host binding
@@ -213,8 +218,15 @@ stream completion or persistent ticket observation. Failed waits and unresolved 
 retain the pins. `release()` continues to reject buffers with outstanding submissions. The
 allocation pool, stream, submission records and epochs remain under the existing Runtime authority.
 
+Admission validates the full logical binding list, including owner, generation, allocation state,
+extent, access mode and alias policy, before acquiring pins. It prechecks every distinct pin counter
+for overflow before incrementing any counter. Record setup and queue insertion share the Runtime
+mutex; a queue insertion failure after pin acquisition uses the record's existing release routine to
+roll back the acquired references and leaves the record Cancelled. Failures after launch continue to
+retain references until the existing completion or recovery authority confirms retirement.
+
 Bindings declare `Read`, `Write` or `ReadWrite` access. Access declarations support validation and
-future diagnostics; they do not prove that the body honors its declared access. PASS 02 rejects two
+future diagnostics; they do not prove that the body honors its declared access. The Runtime rejects two
 bindings to the same allocation if either binding is write-capable. Repeated read-only bindings are
 allowed and resolve to the same device address while holding one in-flight reference. Disjoint
 subranges and cross-handle alias analysis are out of scope initially. Scalar arguments reject C++
@@ -223,7 +235,7 @@ remain outside Runtime ownership guarantees and are unsupported by the public co
 
 ## Ordinary and resident parity
 
-PASS 02 compiles one body definition into an ordinary templated global-kernel adapter. Registered
+PASS 03 continues to compile one body definition into an ordinary templated global-kernel adapter. Registered
 kernels are rejected while the persistent dispatcher is active; they are never routed to a built-in
 operation or silently sent through an unimplemented resident path. A future resident adapter may
 call the same body through a device-callable entrypoint, but that integration is unimplemented.

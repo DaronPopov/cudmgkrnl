@@ -40,7 +40,7 @@ namespace cudmgkrnl {
 
 inline constexpr std::size_t kKernelArgumentLimit = 128;
 inline constexpr std::size_t kKernelArgumentAlignmentLimit = 16;
-inline constexpr std::size_t kKernelBufferBindingLimit = 3;
+inline constexpr std::size_t kKernelBufferBindingLimit = 8;
 
 template <class T, AccessMode Mode> struct BufferBinding {
   static_assert(std::is_object_v<T> && !std::is_const_v<T> && std::is_trivially_copyable_v<T>,

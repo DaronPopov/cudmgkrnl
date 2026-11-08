@@ -78,7 +78,8 @@ struct CommandObservationLease {
 enum class Fault { HostAlloc, DeviceMap, LaunchBeforeExecution, StartupQuery, StartupTimeout,
                    WaitQuery, DrainQuery, DrainTimeout, RecoverySync, HoldExitOnLaunch,
                    TransferSync, WaitTimeout };
-enum class Point { WaitLocked, SubmitLocked, DrainLocked, DrainStopPublished, BeginReserved };
+enum class Point { WaitLocked, SubmitLocked, DrainLocked, DrainStopPublished, BeginReserved,
+                   RegisteredReferenceAcquired };
 
 class Gate {
  public:

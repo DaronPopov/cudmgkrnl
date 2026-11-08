@@ -45,6 +45,61 @@ struct DoubleBody {
   }
 };
 
+struct FiveBufferBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext index, const float* a, const float* b,
+                             const float* c, const float* d, float* output,
+                             float factor) const {
+    const auto i = index.global_index();
+    output[i] = (a[i] + b[i] - c[i] + d[i]) * factor;
+  }
+};
+
+struct FourBindingBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext index, const float* a, const float* b,
+                             const float* c, float* output) const {
+    const auto i = index.global_index();
+    output[i] = a[i] + b[i] - c[i];
+  }
+};
+
+struct OneBufferBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext index, float* values, float factor) const {
+    const auto i = index.global_index();
+    values[i] *= factor;
+  }
+};
+
+struct EightBindingBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext index, const float* a, const float* b,
+                             const float* c, const float* d, const float* e,
+                             const float* f, const float* g, float* output,
+                             float factor) const {
+    const auto i = index.global_index();
+    output[i] = (a[i] + b[i] + c[i] + d[i] + e[i] + f[i] + g[i]) * factor;
+  }
+};
+
+struct HugeElement { unsigned char bytes[1U << 27]; };
+struct HugeReadBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext, const HugeElement*) const {}
+};
+
+struct NineBufferBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext, const float*, const float*, const float*,
+      const float*, const float*, const float*, const float*, const float*, float*, float) const {}
+};
+
+struct NoBufferBody {
+  using contract = IndependentContract;
+  __device__ void operator()(IndependentContext) const {}
+};
+
 struct BadSignatureBody {
   using contract = IndependentContract;
   __device__ void operator()(IndependentContext, const int*) const {}
@@ -81,8 +136,23 @@ static_assert(cudmgkrnl::kernel_detail::packed_argument_alignment<OverAlignedArg
               cudmgkrnl::kKernelArgumentAlignmentLimit);
 static_assert(!cudmgkrnl::valid_kernel_definition_v<AffineBody, ReadFloat, WriteFloat,
                                                      OverAlignedArgument>);
-static_assert(!cudmgkrnl::valid_kernel_definition_v<AffineBody, ReadFloat, ReadFloat,
-                                                     ReadFloat, ReadFloat, WriteFloat, Scale, Scale>);
+constexpr bool nine_bindings_valid = cudmgkrnl::valid_kernel_definition_v<AffineBody,
+    ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat,
+    ReadFloat, WriteFloat, Scale, Scale>;
+static_assert(!nine_bindings_valid);
+static_assert(!cudmgkrnl::valid_kernel_definition_v<NineBufferBody,
+    ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat,
+    ReadFloat, WriteFloat, Scale>);
+static_assert(cudmgkrnl::valid_kernel_definition_v<EightBindingBody,
+    ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat, ReadFloat,
+    WriteFloat, Scale>);
+static_assert(cudmgkrnl::valid_kernel_definition_v<FourBindingBody,
+    ReadFloat, ReadFloat, ReadFloat, WriteFloat>);
+static_assert(cudmgkrnl::valid_kernel_definition_v<OneBufferBody,
+    cudmgkrnl::BufferBinding<float, AccessMode::ReadWrite>, Scale>);
+static_assert(!cudmgkrnl::valid_kernel_definition_v<NoBufferBody>);
+static_assert(cudmgkrnl::valid_kernel_definition_v<HugeReadBody,
+    cudmgkrnl::BufferBinding<HugeElement, AccessMode::Read>>);
 static_assert(cudmgkrnl::kernel_detail::packed_argument_size<
               ReadFloat, WriteFloat, Scale, Scale, Scale, Scale, Scale, Scale, Scale, Scale,
               Scale, Scale, Scale, Scale, Scale, Scale, Scale, Scale, Scale, Scale>() == 88);
@@ -117,6 +187,7 @@ void check_output(const std::vector<float>& input, const std::vector<float>& out
 
 void run_api_cases() {
   constexpr std::size_t count = 257;
+  const LogicalGeometry geometry{count, 37};
   std::vector<float> input(count), output(count), observed(count);
   for (std::size_t i = 0; i < count; ++i) {
     input[i] = static_cast<float>(static_cast<int>(i % 29) - 14) * 0.25F;
@@ -134,17 +205,40 @@ void run_api_cases() {
   runtime.upload(output_handle, output.data(), count * sizeof(float));
   foreign_runtime.upload(foreign_handle, output.data(), count * sizeof(float));
 
+  auto one_values = input;
+  const auto one_handle = runtime.allocate(count * sizeof(float));
+  runtime.upload(one_handle, one_values.data(), count * sizeof(float));
+  const auto one_submission = runtime.submit(
+      cudmgkrnl::mapping::make_kernel<OneBufferBody>(), geometry,
+      cudmgkrnl::read_write<float>(one_handle), cudmgkrnl::scalar(1.25F));
+  runtime.wait(one_submission);
+  runtime.download(one_handle, one_values.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(one_values[i] - input[i] * 1.25F) > 1e-6F)
+      throw std::runtime_error("OneBufferBody CPU oracle mismatch");
+  runtime.release(one_handle);
+
+  expect_rejection<std::overflow_error>([&] {
+    (void)runtime.submit(cudmgkrnl::mapping::make_kernel<HugeReadBody>(),
+        LogicalGeometry{std::uint64_t{0x7fffffff} * 128, 128},
+        cudmgkrnl::read<HugeElement>(input_handle));
+  }, "overflow-safe required extent calculation");
+
   const auto affine = cudmgkrnl::mapping::make_kernel<AffineBody>();
   const auto shift = cudmgkrnl::mapping::make_kernel<ShiftBody>();
   constexpr float scale = 1.75F;
   constexpr float bias = -0.375F;
-  const LogicalGeometry geometry{count, 37};
 
   expect_rejection<std::invalid_argument>([&] {
     (void)runtime.submit(affine, geometry, cudmgkrnl::read<float>(input_handle),
                          cudmgkrnl::write<float>(foreign_handle), cudmgkrnl::scalar(scale),
                          cudmgkrnl::scalar(bias));
   }, "foreign Runtime buffer");
+  expect_rejection<std::invalid_argument>([&] {
+    (void)runtime.submit(cudmgkrnl::mapping::make_kernel<DoubleBody>(), geometry,
+        cudmgkrnl::read<float>(input_handle), cudmgkrnl::read<float>(foreign_handle),
+        cudmgkrnl::write<float>(output_handle), cudmgkrnl::scalar(2.0F));
+  }, "foreign Runtime buffer in middle binding");
   expect_rejection<std::invalid_argument>([&] {
     (void)runtime.submit(affine, geometry, cudmgkrnl::read<float>(input_handle),
                          cudmgkrnl::write<float>(input_handle), cudmgkrnl::scalar(scale),
@@ -215,6 +309,112 @@ void run_api_cases() {
   for (std::size_t i = 0; i < count; ++i)
     if (std::abs(observed[i] - 4.0F * input[i]) > 1e-6F)
       throw std::runtime_error("repeated read binding CPU oracle mismatch");
+
+  cudmgkrnl::WorkloadDescriptor add_alias{};
+  add_alias.operation = cudmgkrnl::WorkloadOperation::AddFloat;
+  add_alias.input_a = input_handle;
+  add_alias.input_b = input_handle;
+  add_alias.output = output_handle;
+  add_alias.element_count = count;
+  const auto built_in_alias = runtime.submit(add_alias);
+  expect_rejection<std::logic_error>([&] { runtime.release(input_handle); },
+                                     "built-in repeated read reference remains pinned");
+  runtime.wait(built_in_alias);
+  runtime.download(output_handle, observed.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(observed[i] - 2.0F * input[i]) > 1e-6F)
+      throw std::runtime_error("built-in duplicate input AddFloat oracle mismatch");
+
+  // Four distinct inputs plus one output exercise a generic body beyond the
+  // original three-reference capacity.
+  std::array<std::vector<float>, 4> inputs;
+  std::array<BufferHandle, 4> input_handles{};
+  for (std::size_t b = 0; b < inputs.size(); ++b) {
+    inputs[b].resize(count);
+    for (std::size_t i = 0; i < count; ++i)
+      inputs[b][i] = static_cast<float>((i + 3 * b) % 23) * 0.125F;
+    input_handles[b] = runtime.allocate(count * sizeof(float));
+    runtime.upload(input_handles[b], inputs[b].data(), count * sizeof(float));
+  }
+  const auto five_output = runtime.allocate(count * sizeof(float));
+  const auto five_submission = runtime.submit(
+      cudmgkrnl::mapping::make_kernel<FiveBufferBody>(), geometry,
+      cudmgkrnl::read<float>(input_handles[0]), cudmgkrnl::read<float>(input_handles[1]),
+      cudmgkrnl::read<float>(input_handles[2]), cudmgkrnl::read<float>(input_handles[3]),
+      cudmgkrnl::write<float>(five_output), cudmgkrnl::scalar(1.375F));
+  expect_rejection<std::logic_error>([&] { runtime.release(input_handles[3]); },
+                                     "fifth buffer binding pinned");
+  runtime.wait(five_submission);
+  std::vector<float> multi_output(count);
+  runtime.download(five_output, multi_output.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i) {
+    const float expected = (inputs[0][i] + inputs[1][i] - inputs[2][i] + inputs[3][i]) * 1.375F;
+    if (std::abs(multi_output[i] - expected) > 1e-6F)
+      throw std::runtime_error("FiveBufferBody CPU oracle mismatch");
+  }
+  const auto four_submission = runtime.submit(
+      cudmgkrnl::mapping::make_kernel<FourBindingBody>(), geometry,
+      cudmgkrnl::read<float>(input_handles[0]), cudmgkrnl::read<float>(input_handles[1]),
+      cudmgkrnl::read<float>(input_handles[2]), cudmgkrnl::write<float>(five_output));
+  runtime.wait(four_submission);
+  runtime.download(five_output, multi_output.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i) {
+    const float expected = inputs[0][i] + inputs[1][i] - inputs[2][i];
+    if (std::abs(multi_output[i] - expected) > 1e-6F)
+      throw std::runtime_error("FourBindingBody CPU oracle mismatch");
+  }
+  for (const auto handle : input_handles) runtime.release(handle);
+  runtime.release(five_output);
+
+  // Seven distinct reads plus an output exercise all eight logical bindings.
+  std::array<std::vector<float>, 7> eight_inputs;
+  std::array<BufferHandle, 7> eight_handles{};
+  for (std::size_t b = 0; b < eight_inputs.size(); ++b) {
+    eight_inputs[b].resize(count);
+    for (std::size_t i = 0; i < count; ++i)
+      eight_inputs[b][i] = static_cast<float>((i * (b + 2) + b) % 31) * 0.0625F;
+    eight_handles[b] = runtime.allocate(count * sizeof(float));
+    runtime.upload(eight_handles[b], eight_inputs[b].data(), count * sizeof(float));
+  }
+  const auto eight_output = runtime.allocate(count * sizeof(float));
+  const auto eight_kernel = cudmgkrnl::mapping::make_kernel<EightBindingBody>();
+  const auto eight_geometry = LogicalGeometry{count, 41};
+  const auto submit_eight = [&] {
+    return runtime.submit(eight_kernel, eight_geometry,
+        cudmgkrnl::read<float>(eight_handles[0]), cudmgkrnl::read<float>(eight_handles[1]),
+        cudmgkrnl::read<float>(eight_handles[2]), cudmgkrnl::read<float>(eight_handles[3]),
+        cudmgkrnl::read<float>(eight_handles[4]), cudmgkrnl::read<float>(eight_handles[5]),
+        cudmgkrnl::read<float>(eight_handles[6]), cudmgkrnl::write<float>(eight_output),
+        cudmgkrnl::scalar(0.875F));
+  };
+  expect_rejection<std::invalid_argument>([&] {
+    (void)runtime.submit(eight_kernel, eight_geometry,
+        cudmgkrnl::read<float>(eight_handles[0]), cudmgkrnl::read<float>(eight_handles[1]),
+        cudmgkrnl::read<float>(eight_handles[2]), cudmgkrnl::read<float>(eight_handles[3]),
+        cudmgkrnl::read<float>(eight_handles[4]), cudmgkrnl::read<float>(eight_handles[5]),
+        cudmgkrnl::read<float>(eight_handles[6]), cudmgkrnl::write<float>(foreign_handle),
+        cudmgkrnl::scalar(0.875F));
+  }, "invalid eighth binding rolls back before pinning");
+  for (const auto handle : eight_handles) runtime.release(handle);
+  for (std::size_t b = 0; b < eight_inputs.size(); ++b) {
+    eight_handles[b] = runtime.allocate(count * sizeof(float));
+    runtime.upload(eight_handles[b], eight_inputs[b].data(), count * sizeof(float));
+  }
+  const auto eight_submission = submit_eight();
+  expect_rejection<std::logic_error>([&] { runtime.release(eight_handles[0]); },
+                                     "eight-binding submission pins first allocation");
+  runtime.wait(eight_submission);
+  runtime.download(eight_output, multi_output.data(), count * sizeof(float));
+  for (std::size_t i = 0; i < count; ++i) {
+    float sum = 0.0F;
+    for (const auto& values : eight_inputs) sum += values[i];
+    if (std::abs(multi_output[i] - sum * 0.875F) > 2e-6F)
+      throw std::runtime_error("EightBindingBody CPU oracle mismatch");
+  }
+  const auto repeated_eight = submit_eight();
+  runtime.wait(repeated_eight);
+  for (const auto handle : eight_handles) runtime.release(handle);
+  runtime.release(eight_output);
 
   const auto epoch = runtime.begin_epoch();
   expect_rejection<std::logic_error>([&] {

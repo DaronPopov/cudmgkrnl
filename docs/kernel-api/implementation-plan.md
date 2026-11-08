@@ -5,9 +5,10 @@ This plan begins after the reconnaissance documented in [architecture](architect
 Runtime lifecycle remain the baseline; no pass replaces their implementations as a prerequisite for
 the new API.
 
-PASS 02 is implemented for ordinary execution with a temporary maximum of three buffer bindings.
-The eight-binding expansion, generic resident adapter, function-pointer transport and final parity
-qualification remain future work. See [PASS 02 results](pass02-results.md) for exact build and test
+PASS 02 established ordinary execution with a temporary maximum of three buffer bindings. PASS 03
+has generalized the submission record and ordinary API to eight bindings. Resident dispatch,
+function-pointer transport and ordinary/resident parity remain future work. See
+[PASS 02 results](pass02-results.md) and [PASS 03 results](pass03-results.md) for qualification
 evidence.
 
 ## Pass 02 — typed registration and first ordinary kernel
@@ -46,19 +47,19 @@ headers, runs a new computation through `Runtime::submit` without edits to built
 and verifies output and lifetime rejection. Ordinary built-ins and their existing tests are
 unchanged and pass the same focused build/test lane. No resident capability is claimed.
 
-## Pass 03 — generalize bounded submission references and ABI records
+## PASS 03 — generalize bounded submission references and argument metadata
 
 **Objective.** Make Runtime's submission metadata represent typed binding lists without adding a
-second lifecycle authority or an unbounded host framework.
+second lifecycle authority or an unbounded host framework. **Outcome:** implemented for ordinary
+registered kernels; see [PASS 03 results](pass03-results.md).
 
-**Boundary.** Raise the bootstrap binding limit from three to the designed eight by replacing the
-hard-coded three-entry reference representation with a bounded list of up to eight distinct handles.
-Store only the generic type-erased launch/payload metadata needed by the ordinary and future
-resident adapters. Keep operation-specific public descriptors working.
+**Boundary.** Raise the bootstrap binding limit from three to eight by widening the existing inline
+record array. Keep reference lifetime with Runtime and do not modify the persistent command ABI.
+Ordinary argument tuples remain distinct from future resident command payloads.
 
-**Expected code areas.** `src/execution/submission_records.hpp/.cpp`, Runtime reference acquisition
-and release in `src/runtime/runtime.cpp`, internal argument-pack definitions, host contract and
-fault/interleaving tests.
+**Expected code areas.** `src/execution/submission_records.hpp`, ordinary Runtime reference
+acquisition in `src/runtime/runtime.cpp`, `include/cudmgkrnl/kernel.hpp`, the public `.cu` API test,
+host record-shape and lifecycle tests, and this documentation.
 
 **Invariants.** One submission record is still the identity and lifetime record. Deduplicate repeated
 handles before incrementing/decrementing in-flight counts. Allocation generations, bounded record
@@ -66,15 +67,21 @@ reuse, queue capacity, epoch generation, terminal states and recovery behavior r
 No user data outlives its documented call or ring-slot lifetime; ordinary CUDA parameter data is
 copied at launch, and any persistent payload will be copied before ticket publication.
 
-**Tests and qualification.** Focused host tests for 0, 1, 3, 4, 8 and 9 bindings across the two
-limits, repeated handles,
-overflow-safe extent calculation and balanced reference release. GPU tests with multiple read
-buffers, rejected write aliasing, command failure handling and repeated record reuse. Run existing
-host lifecycle and focused ordinary API suites; do not claim full suite status unless run.
+**Tests and qualification.** Host tests for an empty record, inline capacity and record reuse; compile
+checks for nine logical bindings; GPU tests for five and eight distinct allocations, repeated read
+handles, rejected write aliasing, invalid-eighth-binding rollback, capacity and record reuse. Run
+existing host lifecycle and focused ordinary API suites; report sanitizer and regression scope
+exactly.
 
 **Completion conditions.** All accepted binding lists are bounded and all distinct handles have
 exactly one held reference from admission through confirmed completion. Existing API behavior and
 record generation semantics remain unchanged. No function-pointer resident dispatch is added here.
+
+**PASS 03 actual outcome.** The array and API limit are eight. Logical count is checked before
+deduplication; record references contain distinct handles. All user-binding validation and
+counter-overflow checks precede pin acquisition. Queue insertion rollback calls the existing
+Runtime-owned record release routine. Generic resident dispatch, zero-buffer developer kernels and
+fault-injected allocator-counter overflow remain deferred or unsupported.
 
 ## Pass 04 — qualify device entrypoint registration and CUDA device linking
 

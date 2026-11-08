@@ -15,12 +15,15 @@ namespace cudmgkrnl::detail {
 // Bounded identity and storage for submissions. Runtime remains responsible for
 // admission, completion observation, reference pinning, and record settlement.
 struct SubmissionRecord {
+  static constexpr std::size_t reference_capacity = 8;
   bool initialized = false;
   bool references_held = false;
   std::uint32_t generation = 1;
   SubmissionState status = SubmissionState::Submitted;
   WorkloadDescriptor workload{};
-  std::array<BufferHandle, 3> references{};
+  // Holds distinct allocation identities pinned by this submission. Logical
+  // argument bindings are counted and validated separately by Runtime.
+  std::array<BufferHandle, reference_capacity> references{};
   std::uint8_t reference_count = 0;
   bool mapped = false;
   mapping::MappedWorkloadDescriptor mapped_workload{};
