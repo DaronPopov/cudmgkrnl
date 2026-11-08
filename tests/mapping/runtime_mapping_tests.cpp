@@ -5,9 +5,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace cudmgkrnl::tests {
@@ -304,9 +308,10 @@ void test_multi_cta_resident_mapping() {
   constexpr std::size_t maximum = 1U << 20;
   constexpr std::size_t bytes = maximum * sizeof(float);
   const std::array<std::uint32_t, 4> worker_counts{1, 2, 4, 8};
-  const std::array<std::size_t, 17> counts{
-      1048576, 1, 262144, 7, 65536, 31, 4097, 33, 1024, 127, 257, 128,
-      256, 129, 777, 32, 255};
+  const std::array<std::size_t, 34> counts{
+      1, 7, 15, 16, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128, 129,
+      255, 256, 257, 511, 512, 513, 777, 1023, 1024, 1025, 4095, 4096,
+      4097, 65535, 65536, 65537, 262144, 1048576};
   std::vector<float> x(maximum), y(maximum), out(maximum), add_out(maximum), expected_y(maximum),
       expected_out(maximum), expected_add(maximum), actual(maximum);
   for (std::size_t i = 0; i < maximum; ++i) {
@@ -445,6 +450,216 @@ void test_multi_cta_resident_mapping() {
     too_large.drain_epoch(failed);
     too_large.shutdown();
   }
+}
+
+void test_candidate_cta_configurations() {
+  for (const auto workers : {16U, 32U, 46U, 64U}) {
+    Runtime runtime(RuntimeConfig{0, {}, 4, workers});
+    runtime.start();
+    const auto input = runtime.allocate(257 * sizeof(float));
+    const auto output = runtime.allocate(257 * sizeof(float));
+    std::vector<float> host_input(257), expected(257), actual(257);
+    for (std::size_t i = 0; i < host_input.size(); ++i) {
+      host_input[i] = static_cast<float>(i % 23) * 0.125F;
+      expected[i] = static_cast<float>(i % 11) * 0.25F;
+    }
+    runtime.upload(input, host_input.data(), host_input.size() * sizeof(float));
+    runtime.upload(output, expected.data(), expected.size() * sizeof(float));
+    EpochHandle epoch;
+    try {
+      epoch = runtime.begin_epoch();
+    } catch (const std::exception&) {
+      epoch = runtime.current_epoch();
+    }
+    if (runtime.epoch_status(epoch).state == EpochState::Failed) {
+      const auto status = runtime.epoch_status(epoch);
+      const auto cooperative_failure = status.failure.find("cooperative") != std::string::npos &&
+                                       status.failure.find("launch") != std::string::npos;
+      if (!cooperative_failure)
+        throw std::runtime_error("candidate CTA startup failed outside cooperative launch validation: " +
+                                 status.failure);
+      std::fprintf(stderr, "[gpu-test] UNSUPPORTED resident_ctas=%u reason=%s\n", workers,
+                   status.failure.c_str());
+      runtime.drain_epoch(epoch);
+      runtime.release(input); runtime.release(output);
+      runtime.shutdown();
+      continue;
+    }
+    mapping::MappedWorkloadDescriptor work{};
+    work.operation = mapping::Operation::Saxpy;
+    work.input = input; work.output = output; work.geometry = {257, 128}; work.alpha = 0.5F;
+    const auto submission = runtime.submit(epoch, work);
+    runtime.wait(submission);
+    for (std::size_t i = 0; i < expected.size(); ++i)
+      expected[i] = work.alpha * host_input[i] + expected[i];
+    runtime.drain_epoch(epoch);
+    require(runtime.status(submission) == SubmissionState::Completed,
+            "candidate CTA command did not complete");
+    runtime.download(output, actual.data(), actual.size() * sizeof(float));
+    for (std::size_t i = 0; i < expected.size(); ++i)
+      if (std::abs(actual[i] - expected[i]) >= 1e-5F)
+        throw std::runtime_error("candidate CTA CPU oracle mismatch at index " +
+                                 std::to_string(i));
+    const auto stats = runtime.dispatcher_stats();
+    require(stats.commands_published == 1 && stats.commands_completed == 1 &&
+                stats.outstanding_commands == 0 &&
+                runtime.epoch_status(epoch).state == EpochState::Retired,
+            "candidate CTA did not complete and retire collectively");
+    std::fprintf(stderr, "[gpu-test] PASS resident_ctas=%u elements=257\n", workers);
+    runtime.release(input); runtime.release(output); runtime.shutdown();
+  }
+}
+
+void test_idle_active_transitions() {
+  constexpr std::size_t count = 257;
+  constexpr std::size_t bytes = count * sizeof(float);
+  constexpr std::uint32_t seed = 0x08c0ffeeU;
+  Runtime runtime(RuntimeConfig{0, {}, 16, 2});
+  runtime.start();
+  const auto input = runtime.allocate(bytes);
+  const auto output = runtime.allocate(bytes);
+  std::vector<float> x(count), expected(count), actual(count);
+  for (std::size_t i = 0; i < count; ++i) {
+    x[i] = static_cast<float>(static_cast<int>(i % 31) - 15) * 0.125F;
+    expected[i] = static_cast<float>(i % 13) * 0.25F;
+  }
+  runtime.upload(input, x.data(), bytes);
+  runtime.upload(output, expected.data(), bytes);
+  const auto immediate_epoch = runtime.begin_epoch();
+  mapping::MappedWorkloadDescriptor immediate{};
+  immediate.operation = mapping::Operation::Saxpy;
+  immediate.input = input; immediate.output = output; immediate.geometry = {count, 128};
+  immediate.alpha = 0.5F;
+  const auto immediate_submission = runtime.submit(immediate_epoch, immediate);
+  runtime.wait(immediate_submission);
+  for (std::size_t i = 0; i < count; ++i) expected[i] = immediate.alpha * x[i] + expected[i];
+  runtime.drain_epoch(immediate_epoch);
+
+  const auto epoch = runtime.begin_epoch();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  std::mt19937 random(seed);
+  std::vector<SubmissionHandle> handles;
+  constexpr std::size_t commands = 64;
+  require(runtime.epoch_status(epoch).state == EpochState::Active,
+          "delayed-first-submit epoch did not become Active");
+  for (std::size_t command = 1; command < commands; ++command) {
+    if (command > 1 && command % 2 == 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1 + random() % 4));
+    mapping::MappedWorkloadDescriptor work{};
+    work.operation = mapping::Operation::Saxpy;
+    work.input = input; work.output = output; work.geometry = {count, 128};
+    work.alpha = command % 3 == 0 ? 0.5F : -0.25F;
+    handles.push_back(runtime.submit(epoch, work));
+    for (std::size_t i = 0; i < count; ++i) expected[i] = work.alpha * x[i] + expected[i];
+    // Batches of four cover FIFO back-to-back publication; waiting at each boundary
+    // deliberately returns the dispatcher to its empty-ticket path between batches.
+    if (handles.size() == 4 || command + 1 == commands) {
+      for (const auto handle : handles) runtime.wait(handle);
+      handles.clear();
+    }
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  runtime.drain_epoch(epoch);
+  runtime.download(output, actual.data(), bytes);
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(actual[i] - expected[i]) >= 1e-5F)
+      throw std::runtime_error("idle-active seed=" + std::to_string(seed) +
+                               " first mismatch index=" + std::to_string(i) +
+                               " expected=" + std::to_string(expected[i]) +
+                               " actual=" + std::to_string(actual[i]));
+  const auto stats = runtime.dispatcher_stats();
+  require(stats.commands_published == commands && stats.commands_completed == commands &&
+              stats.kernel_launch_count == 2 && stats.outstanding_commands == 0 &&
+              runtime.epoch_status(immediate_epoch).state == EpochState::Retired &&
+              runtime.epoch_status(epoch).state == EpochState::Retired,
+          "idle-active transitions lost a command or failed collective retirement");
+  runtime.release(input); runtime.release(output); runtime.shutdown();
+}
+
+void test_command_generation_stress() {
+  constexpr std::size_t count = 257;
+  constexpr std::size_t bytes = count * sizeof(float);
+  constexpr std::size_t commands = 10000;
+  Runtime runtime(RuntimeConfig{0, {}, 16, 2});
+  runtime.start();
+  const auto input = runtime.allocate(bytes);
+  const auto output = runtime.allocate(bytes);
+  std::vector<float> x(count, 0.125F), expected(count, 0.0F), actual(count);
+  runtime.upload(input, x.data(), bytes);
+  runtime.upload(output, expected.data(), bytes);
+  const auto epoch = runtime.begin_epoch();
+  SubmissionHandle first{};
+  std::size_t submitted = 0;
+  while (submitted < commands) {
+    const auto batch = std::min<std::size_t>(16, commands - submitted);
+    std::array<SubmissionHandle, 16> handles{};
+    for (std::size_t j = 0; j < batch; ++j) {
+      mapping::MappedWorkloadDescriptor work{};
+      work.operation = mapping::Operation::Saxpy;
+      work.input = input; work.output = output; work.geometry = {count, 128}; work.alpha = 0.5F;
+      handles[j] = runtime.submit(epoch, work);
+      if (submitted == 0 && j == 0) first = handles[j];
+      for (auto& value : expected) value = 0.5F * 0.125F + value;
+    }
+    for (std::size_t j = 0; j < batch; ++j) runtime.wait(handles[j]);
+    submitted += batch;
+  }
+  runtime.drain_epoch(epoch);
+  rejects([&] { (void)runtime.status(first); },
+          "submission record reuse accepted a stale generation after ring wraparound");
+  runtime.download(output, actual.data(), bytes);
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(actual[i] - expected[i]) >= 1e-3F)
+      throw std::runtime_error("command-generation ticket=" +
+                               std::to_string(commands) + " first mismatch index=" +
+                               std::to_string(i) + " expected=" +
+                               std::to_string(expected[i]) + " actual=" +
+                               std::to_string(actual[i]));
+  const auto stats = runtime.dispatcher_stats();
+  require(stats.commands_published == commands && stats.commands_completed == commands &&
+              stats.outstanding_commands == 0 &&
+              runtime.epoch_status(epoch).commands_completed == commands &&
+              runtime.epoch_status(epoch).state == EpochState::Retired,
+          "10,000-command ring reuse lost completion accounting or retirement");
+  runtime.release(input); runtime.release(output); runtime.shutdown();
+}
+
+void test_repeated_mapped_epochs() {
+  constexpr std::size_t count = 257;
+  constexpr std::size_t bytes = count * sizeof(float);
+  constexpr std::size_t epochs = 100;
+  Runtime runtime(RuntimeConfig{0, {}, 4, 2});
+  runtime.start();
+  const auto input = runtime.allocate(bytes);
+  const auto output = runtime.allocate(bytes);
+  std::vector<float> x(count, 0.25F), expected(count, 0.0F), actual(count);
+  runtime.upload(input, x.data(), bytes);
+  runtime.upload(output, expected.data(), bytes);
+  std::uint64_t commands = 0;
+  for (std::size_t i = 0; i < epochs; ++i) {
+    const auto epoch = runtime.begin_epoch();
+    if (i % 2 == 1) {
+      mapping::MappedWorkloadDescriptor work{};
+      work.operation = mapping::Operation::Saxpy;
+      work.input = input; work.output = output; work.geometry = {count, 128}; work.alpha = 0.5F;
+      const auto submission = runtime.submit(epoch, work);
+      if (i % 4 == 1) runtime.wait(submission);
+      expected[0] = 0.5F * x[0] + expected[0];
+      ++commands;
+    }
+    runtime.drain_epoch(epoch);
+    require(runtime.epoch_status(epoch).state == EpochState::Retired,
+            "repeated mapped epoch failed to retire");
+  }
+  runtime.download(output, actual.data(), bytes);
+  for (std::size_t i = 0; i < count; ++i)
+    if (std::abs(actual[i] - expected[0]) >= 1e-5F)
+      throw std::runtime_error("repeated epoch oracle mismatch at index " + std::to_string(i));
+  const auto stats = runtime.dispatcher_stats();
+  require(stats.kernel_launch_count == epochs && stats.commands_published == commands &&
+              stats.commands_completed == commands && stats.outstanding_commands == 0,
+          "repeated mapped epochs leaked dispatcher or command state");
+  runtime.release(input); runtime.release(output); runtime.shutdown();
 }
 
 } // namespace cudmgkrnl::tests

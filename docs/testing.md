@@ -13,7 +13,7 @@ fault and device-handshake tests remain in `cudmgkrnl_runtime_gpu_tests`.
 | Host contract tests | `cudmgkrnl_runtime_host_tests` | `tests/host/runtime_contract_tests.cpp` | Constructor, invalid descriptor, and pre-admission lifecycle checks |
 | Host test-support tests | `cudmgkrnl_test_support_host_tests` | `tests/host/test_support_tests.cpp` | Test gate acknowledgment and bounded timeout; no CUDA device initialization |
 | CUDA lifecycle tests | `cudmgkrnl_runtime_gpu_tests` | `tests/gpu/*.cpp` | Allocation, submission, epoch, and dispatcher invariants; stable runner in `runtime_gpu_tests.cpp` |
-| Runtime mapping correctness | `cudmgkrnl_runtime_mapping_gpu_tests` | `tests/mapping/runtime_mapping_tests.cpp` | Typed mapped submissions through ordinary and resident Runtime paths, parity, admission, pinning, recovery, and 1/2/4/8 CTA cooperative execution |
+| Runtime mapping correctness | `cudmgkrnl_runtime_mapping_gpu_tests` | `tests/mapping/runtime_mapping_tests.cpp` | Typed mapped submissions, fault recovery, all selected work sizes on 1/2/4/8 CTAs, 16/32/46/64 CTA candidates, idle transitions, 10,000-command ring reuse, and 100 mapped epochs |
 | PASS 01 mapping compatibility | `cudmgkrnl_mapping_gpu_tests` | `tests/mapping/mapping_gpu_tests.cu` | Isolated raw-pointer ordinary and one-CTA experiment; not Runtime admission |
 | Mapping performance | `cudmgkrnl_mapping_benchmark` | `tests/mapping/mapping_benchmark.cpp` | Matched ordinary/resident 128-element admission and completion observations |
 | PASS 03 synchronization/scaling benchmark | `cudmgkrnl_pass03_benchmark` | `tests/mapping/pass03_benchmark.cpp` | Host wait policies, device idle backoff, and ordinary/resident worker counts and sizes |
@@ -57,6 +57,15 @@ repetitions after the repair. See the [PASS 07 invariants](testing/pass07-synchr
 [control-flow investigation](testing/pass07-control-flow-investigation.md), [root cause](testing/pass07-root-cause.md),
 and [results](testing/pass07-results.md). Finite runs qualify only the tested configuration; they
 do not prove race freedom for all devices or schedules.
+
+MAPPER PASS 08 preserves the PASS 07 empty-decision acknowledgment and focused per-worker
+Racecheck regression. The Runtime mapping suite now includes the requested 34-size matrix on
+1/2/4/8 CTAs, candidate 16/32/46/64 CTA runs subject to occupancy validation, a deterministic
+idle/active sequence, 10,000 commands through a 16-slot ring, and 100 sequential mapped epochs.
+Sanitizer and stress tiers remain opt-in; the default CTest suite stays bounded. See the [PASS 08
+correctness matrix](testing/pass08-correctness-matrix.md), [stress methodology](testing/pass08-stress-methodology.md),
+and [results](testing/pass08-results.md). The qualified report distinguishes application output,
+exactly-once trace assertions, sanitizer hazards, and process deadlines.
 
 ## Build and invocation
 

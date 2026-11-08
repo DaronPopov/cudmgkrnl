@@ -1,0 +1,21 @@
+test_name,build_type,cuda_version,gpu_name,worker_ctas,element_count,command_count,epoch_count,seed,sanitizer,attempts,passes,failures,timeouts,first_failing_ticket,first_failing_index,last_phase
+pass07_uninstrumented_baseline,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,1,1,none,none,1,1,0,0,,,complete
+pass07_focused_racecheck,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,1,1,none,Racecheck,20,20,0,0,,,collective retirement
+idle_active_mapping_suite,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,64,2,0x08c0ffee,none,20,20,0,0,,,collective drain
+repeated_epoch_mapping_suite,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,50,100,0x08c0ffee,none,20,20,0,0,,,epoch 100 retired
+drain_retirement_gpu_suite,Release,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8,257,variable,variable,none,none,10,10,0,0,,,shutdown complete
+runtime_mapping_size_matrix,Debug+Release,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8,1..1048576 selected 34,413,8,none,none,2,2,0,0,,,suite complete
+candidate_cta_configurations,Debug+Release,13.4.92,NVIDIA GeForce RTX 3070,16|32|46|64,257,1,1,none,none,8,8,0,0,,,collective retirement
+command_generation_ring_reuse,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,10000,1,none,none,20,20,0,0,,,ticket 10000 retired
+runtime_mapping_regression_racecheck,Release,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8|16|32|46|64,selected,variable,variable,none,Racecheck,1,1,0,0,,,suite complete
+runtime_mapping_stress_racecheck,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,10000,100,none,Racecheck,1,1,0,0,,,suite complete
+runtime_mapping_regression_memcheck,Release,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8|16|32|46|64,selected,variable,variable,none,Memcheck,1,1,0,0,,,suite complete
+runtime_mapping_stress_memcheck,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,10000,100,none,Memcheck,1,1,0,0,,,suite complete
+runtime_mapping_regression_synccheck,Release,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8|16|32|46|64,selected,variable,variable,none,Synccheck,1,1,0,0,,,suite complete
+runtime_mapping_stress_synccheck,Release,13.4.92,NVIDIA GeForce RTX 3070,2,257,10000,100,none,Synccheck,1,1,0,0,,,suite complete
+debug_ctest,Debug,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8,selected,variable,variable,none,none,1,1,0,0,,,suite complete
+release_ctest,Release,13.4.92,NVIDIA GeForce RTX 3070,1|2|4|8,selected,variable,variable,none,none,1,1,0,0,,,suite complete
+e2e_correctness,Release,13.4.92,NVIDIA GeForce RTX 3070,1,1048576 selected,variable,variable,20261107,none,1,1,0,0,,,5 of 5 scenarios complete
+e2e_integration,Release,13.4.92,NVIDIA GeForce RTX 3070,1,1048576 selected,variable,variable,20261107,none,1,1,0,0,,,10 of 10 scenarios complete
+e2e_seeded_stress,Debug,13.4.92,NVIDIA GeForce RTX 3070,1,257,569,variable,20261107,none,1,1,0,0,,,2000 operations complete
+e2e_seeded_soak,Debug,13.4.92,NVIDIA GeForce RTX 3070,1,257,2801,variable,20261107,none,1,1,0,0,,,10000 operations complete

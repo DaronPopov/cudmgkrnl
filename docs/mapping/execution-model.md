@@ -53,3 +53,11 @@ validated against the selected device's cooperative-launch support and occupancy
 [scheduling analysis](pass04-scheduling-analysis.md) and
 [performance report](pass04-performance.md) record the source audit and contested-GPU limit;
 they do not change the worker or wait-policy defaults.
+
+MAPPER PASS 08 adds regression coverage without changing this protocol. The permanent focused
+2-CTA/257-element target-index trace checks one write, ticket/scalar identity, logical iteration,
+and collective retirement. Ordinary Runtime mapping tests span 34 logical sizes and 1/2/4/8 CTAs,
+test 16/32/46/64 candidates through occupancy validation, cross the configured command ring with
+10,000 ordered commands, and retire 100 sequential epochs. See the
+[PASS 08 correctness matrix](../testing/pass08-correctness-matrix.md) and
+[results](../testing/pass08-results.md) for current device evidence and its limits.
