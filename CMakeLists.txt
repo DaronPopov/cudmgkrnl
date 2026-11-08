@@ -15,6 +15,15 @@ endif()
 math(EXPR CUDMGKRNL_GPU_TIMEOUT_SHORT "60 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 math(EXPR CUDMGKRNL_GPU_TIMEOUT_MAPPING "90 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 math(EXPR CUDMGKRNL_GPU_TIMEOUT_RUNTIME "180 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
+option(CUDMGKRNL_ENABLE_EXTENDED_STRESS "Register the long PASS 07 CUDA stress test" OFF)
+set(CUDMGKRNL_SOAK_DURATION_SEC "0" CACHE STRING
+    "Register a PASS 07 CUDA soak test for this many seconds (0 disables it)")
+if(NOT CUDMGKRNL_SOAK_DURATION_SEC MATCHES "^[0-9]+$")
+  message(FATAL_ERROR "CUDMGKRNL_SOAK_DURATION_SEC must be a non-negative integer")
+endif()
+if(CUDMGKRNL_SOAK_DURATION_SEC GREATER 86400)
+  message(FATAL_ERROR "CUDMGKRNL_SOAK_DURATION_SEC must not exceed 86400")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -170,6 +179,36 @@ if(BUILD_TESTING)
   set_tests_properties(cudmgkrnl_kernel_api_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
 
+  add_executable(cudmgkrnl_kernel_api_stress tests/kernel_api/stress/stress_main.cu)
+  target_link_libraries(cudmgkrnl_kernel_api_stress PRIVATE cudmgkrnl_runtime CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_stress PRIVATE cxx_std_20 cuda_std_20)
+  target_compile_definitions(cudmgkrnl_kernel_api_stress PRIVATE
+    CUDMGKRNL_STRESS_BUILD_TYPE="$<CONFIG>")
+  set_target_properties(cudmgkrnl_kernel_api_stress PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  add_test(NAME cudmgkrnl_kernel_api_stress_fast
+    COMMAND cudmgkrnl_kernel_api_stress --profile fast --seed 20261108)
+  set_tests_properties(cudmgkrnl_kernel_api_stress_fast PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+  if(CUDMGKRNL_ENABLE_EXTENDED_STRESS)
+    add_test(NAME cudmgkrnl_kernel_api_stress_extended
+      COMMAND cudmgkrnl_kernel_api_stress --profile extended --seed 20261108)
+    set_tests_properties(cudmgkrnl_kernel_api_stress_extended PROPERTIES
+      RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+      TIMEOUT 3600)
+  endif()
+  if(CUDMGKRNL_SOAK_DURATION_SEC GREATER 0)
+    add_test(NAME cudmgkrnl_kernel_api_stress_soak
+      COMMAND cudmgkrnl_kernel_api_stress --profile soak --duration-sec ${CUDMGKRNL_SOAK_DURATION_SEC}
+        --seed 20261108)
+    math(EXPR CUDMGKRNL_SOAK_TIMEOUT "${CUDMGKRNL_SOAK_DURATION_SEC} + 180")
+    set_tests_properties(cudmgkrnl_kernel_api_stress_soak PROPERTIES
+      RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+      TIMEOUT ${CUDMGKRNL_SOAK_TIMEOUT})
+  endif()
+
   add_executable(cudmgkrnl_kernel_api_resident_fault_tests
     tests/kernel_api/kernel_api_resident_fault_tests.cu)
   target_include_directories(cudmgkrnl_kernel_api_resident_fault_tests PRIVATE
@@ -249,6 +288,15 @@ if(BUILD_TESTING)
         COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
           --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_gpu_tests>)
       set_tests_properties(cudmgkrnl_kernel_api_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+    endforeach()
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_kernel_api_stress_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_stress>
+          --profile fast --seed 20261108)
+      set_tests_properties(cudmgkrnl_kernel_api_stress_${CUDMGKRNL_SANITIZER} PROPERTIES
         RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
         TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
     endforeach()

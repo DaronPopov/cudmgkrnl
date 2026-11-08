@@ -191,3 +191,37 @@ The project installs and exports `cudmgkrnl::runtime`; the separate example proj
 package, final-links client device code, and passes ordinary and resident CPU oracles. The root
 build also includes the example as a serialized CTest target with focused sanitizer profiles. See
 [PASS 06 results](pass06-results.md) for the exact build, test and sanitizer matrix.
+
+## Pass 07 — sustained execution and reliability qualification
+
+**Objective.** Exercise the existing public ordinary and resident APIs through repeated submission,
+ring reuse, mixed built-in/generic work, allocation churn and sequential epochs with deterministic
+host oracles.
+
+**Boundary.** Add one standalone CUDA stress client under `tests/kernel_api/stress/`, bounded CTest
+profiles and reporting/documentation. Normal workload execution must use only public Runtime APIs;
+fault injection remains in the existing isolated test targets. No Runtime execution algorithm,
+scheduler, queue, allocator or kernel contract changes are in scope.
+
+**Expected code areas.** `tests/kernel_api/stress/`, root CMake test registration, README/testing
+guides and PASS 07 Kernel API documentation.
+
+**Invariants.** Preserve the existing 1024 maximum active submission/ring capacity, record and epoch
+generations, unique-allocation pinning, ticket publication/completion order, and unresolved-work
+recovery. Wait for accepted commands and drain each epoch; a timeout is failure and never evidence
+that the GPU has stopped using a buffer.
+
+**Tests and qualification.** Fast CTest must remain bounded while crossing a ring wrap and exercising
+ordinary/resident developer bodies, built-ins, ownership rejection and multiple epochs. The opt-in
+extended run targets 10,000 or more ordinary and resident custom submissions and 1,000 epochs.
+Compute Sanitizer Memcheck, Racecheck and Synccheck cover the fast mixed workload. Debug/Release full
+CTest and an optional duration-controlled soak are recorded separately.
+
+**Completion conditions.** Record actual workload counts, build/runtime/device versions, failures,
+resource peaks, exact CTest/sanitizer outcomes and any skipped reliability boundary. Soak qualification
+is separate and may only be claimed for an actually executed duration-controlled run.
+
+**PASS 07 actual outcome.** The bounded stress client and fast, opt-in extended and opt-in soak CTest
+profiles are implemented. Extended Debug stress has completed 12,000 ordinary developer submissions,
+12,999 resident developer submissions and 1,001 epochs with passing oracles. Final Debug/Release
+suite and soak qualification are recorded in [PASS 07 results](pass07-results.md).

@@ -11,6 +11,7 @@ fault and device-handshake tests remain in `cudmgkrnl_runtime_gpu_tests`.
 |---|---|---|---|
 | CUDA smoke | `cudmgkrnl_smoke` | `examples/smoke/` | Minimal CUDA compiler/device execution check |
 | External Kernel API consumer | `cudmgkrnl_kernel_api_external` | `examples/kernel_api/` | Two public developer bodies through ordinary and resident modes; CPU oracles, five logical bindings, exported-target and final device-link coverage |
+| PASS 07 Kernel API stress | `cudmgkrnl_kernel_api_stress` | `tests/kernel_api/stress/` | Public Runtime ordinary/resident workload, eight-binding body, mixed built-ins and SumFloat, ring wrap, allocation churn, CPU oracles and bounded epoch lifecycle; fast is in CTest, extended/soak are opt-in |
 | Host contract tests | `cudmgkrnl_runtime_host_tests` | `tests/host/runtime_contract_tests.cpp` | Constructor, invalid descriptor, and pre-admission lifecycle checks |
 | Host test-support tests | `cudmgkrnl_test_support_host_tests` | `tests/host/test_support_tests.cpp` | Test gate acknowledgment and bounded timeout; no CUDA device initialization |
 | CUDA lifecycle tests | `cudmgkrnl_runtime_gpu_tests` | `tests/gpu/*.cpp` | Allocation, submission, epoch, and dispatcher invariants; stable runner in `runtime_gpu_tests.cpp` |
@@ -295,3 +296,29 @@ See [PASS 10 performance methodology](mapping/pass10-performance.md).
 The seeded model body and PRNG are unchanged. A same-seed repeated run can still vary in selected operations when asynchronous completion is observed at a different point and changes the model's pending-handle filtering. This pre-existing reproducibility gap was observed during PASS04 and is documented in `docs/refactoring/pass04-test-inventory.md`; it was not changed as part of file organization.
 
 The performance scenario retains its original upload measurement closure, including the out-of-bounds download check inside the timed closure. Treat that boundary as the existing report contract until a separately scoped measurement change can update baseline comparisons.
+
+## PASS 07 Kernel API sustained stress
+
+`cudmgkrnl_kernel_api_stress` is a separate public-API CUDA workload under
+`tests/kernel_api/stress/`. It accepts `--profile fast|extended|soak`, `--mode
+ordinary|resident|both`, `--submissions`, `--work-items`, `--buffers`, `--pattern`, `--epochs`,
+`--epoch-length`, `--seed` and `--duration-sec`. It waits on each accepted submission and drains
+each resident epoch before the next begins. The mixed pattern runs AddFloat, SAXPY, ClampedAffine,
+SumFloat and two developer-authored Independent bodies, including an eight-logical-binding body.
+Fault injection remains in the existing separate fault-test targets.
+
+Fast stress is registered in CTest and crosses the active 1024-slot ring. Extended stress is
+registered by configuring with `-DCUDMGKRNL_ENABLE_EXTENDED_STRESS=ON`. To register a CTest soak,
+set `-DCUDMGKRNL_SOAK_DURATION_SEC=600`; direct execution is also supported:
+
+```sh
+build/debug/cudmgkrnl_kernel_api_stress --profile extended --seed 20261108
+build/debug/cudmgkrnl_kernel_api_stress --profile soak --duration-sec 600 --seed 20261108
+```
+
+All stress tests registered with CTest use the existing `cudmgkrnl_cuda_device` resource lock.
+Reports contain the seed, build/GPU/CUDA versions, actual submission and epoch counts, wall time,
+process RSS, Runtime allocation observations, and host-observed submission-to-completion samples.
+Those latency samples do not measure device-only execution time. `uint32_t` ticket counter numerical
+overflow is not forced and remains unqualified. See the [PASS 07 stress inventory](kernel-api/pass07-stress-inventory.md)
+and [results](kernel-api/pass07-results.md).

@@ -292,3 +292,19 @@ the toolchain and hardware listed in `pass06-results.md` only.
   exceptions/virtual dispatch in device bodies, and opaque host-owned argument lifetimes.
 - Preemption, cancellation of executing device bodies, or any relaxation of uncertain-completion
   recovery.
+
+## Sustained-execution qualification
+
+`tests/kernel_api/stress/` contains a public-API stress client for ordinary and resident execution.
+It uses a bounded Runtime queue and allocation set, waits on each accepted submission, drains every
+epoch before reactivation, and compares outputs against host-computed oracles. The default fast CTest
+crosses the 1024-slot active ring, runs mixed built-in and registered Independent work, churns
+allocations, and checks sequential epochs. The opt-in extended profile targets at least 10,000
+developer submissions per execution path and 1,000 sequential epochs; the duration-controlled soak
+repeats bounded batches and reports host RSS and Runtime arena observations.
+
+These tests exercise the existing submission records, ticket counters, ring, epoch and allocation
+ownership authorities. They do not qualify numerical overflow of the `uint32_t` device ticket
+counters, long-lived fleet reliability, other GPU architectures, or arbitrary client CUDA build
+topologies. See [the PASS 07 inventory](pass07-stress-inventory.md) and
+[PASS 07 results](pass07-results.md) for exact capacities, commands and tested evidence.

@@ -58,6 +58,20 @@ build/release/cudmgkrnl_e2e --suite performance --warmup 5 --samples 40 \
   --json reports/run.json --csv reports/run.csv
 ```
 
+PASS 07 adds a separate sustained CUDA execution harness. Its bounded fast profile is part of the
+configured CTest suite; extended (10,000 submissions per path and 1,000 epochs) and duration-based
+soak profiles are opt-in:
+
+```sh
+build/debug/cudmgkrnl_kernel_api_stress --profile fast --seed 20261108
+build/debug/cudmgkrnl_kernel_api_stress --profile extended --seed 20261108
+build/debug/cudmgkrnl_kernel_api_stress --profile soak --duration-sec 600 --seed 20261108
+```
+
+Register extended stress with `-DCUDMGKRNL_ENABLE_EXTENDED_STRESS=ON`; register a CTest soak with
+`-DCUDMGKRNL_SOAK_DURATION_SEC=600`. The harness and result interpretation are described in
+[docs/testing.md](docs/testing.md) and [PASS 07 results](docs/kernel-api/pass07-results.md).
+
 ## Current scope
 
 - Runtime lifecycle with one owned CUDA stream and no device reset.
