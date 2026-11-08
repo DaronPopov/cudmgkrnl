@@ -10,6 +10,14 @@ namespace cudmgkrnl::detail {
 namespace {
 namespace cg = cooperative_groups;
 
+#ifdef CUDMGKRNL_DIAGNOSTICS
+__device__ __forceinline__ std::uint64_t diagnostic_globaltimer_ns() {
+  std::uint64_t value;
+  asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(value));
+  return value;
+}
+#endif
+
 #ifdef CUDMGKRNL_TESTING
 __device__ inline void diagnostic_store(std::uint32_t& field, std::uint32_t value) {
   cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> ref(field);
@@ -141,6 +149,9 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
 #endif
 
   std::uint32_t consumed = 0;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const bool diagnostics_enabled = ring->diagnostic_enabled != 0;
+#endif
 #ifdef CUDMGKRNL_TESTING
   std::uint32_t diagnostic_dispatch_count = 0;
   std::uint32_t diagnostic_ticket = 0;
@@ -148,6 +159,9 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
   std::uint32_t diagnostic_dispatch_iteration = 0;
 #endif
   for (;;) {
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    std::uint64_t diagnostic_times[6]{};
+#endif
 #ifdef CUDMGKRNL_TESTING
     ++diagnostic_dispatch_iteration;
 #endif
@@ -161,6 +175,9 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
       if (consumed < limit) {
         ring->dispatch_ticket = consumed + 1;
         ring->dispatch_exit = 0;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+        if (diagnostics_enabled) diagnostic_times[0] = diagnostic_globaltimer_ns();
+#endif
 #ifdef CUDMGKRNL_TESTING
         if (diagnostic_load(ring->test_observation_enabled) != 0) {
           ++diagnostic_dispatch_count;
@@ -195,6 +212,10 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
     grid.sync();
     const auto ticket = ring->dispatch_ticket;
     const auto dispatch_exit = ring->dispatch_exit;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (leader && ticket != 0 && diagnostics_enabled)
+      diagnostic_times[1] = diagnostic_globaltimer_ns();
+#endif
 #ifdef CUDMGKRNL_TESTING
     observe_cta_progress(ring, kTestPhaseSelected, ticket, consumed,
                          diagnostic_dispatch_iteration, 0);
@@ -232,6 +253,9 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
       continue;
     }
     const DeviceCommand command = ring->commands[(ticket - 1) % ring->capacity];
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (leader && diagnostics_enabled) diagnostic_times[2] = diagnostic_globaltimer_ns();
+#endif
 #ifdef CUDMGKRNL_TESTING
     if (leader) {
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> hold(ring->test_hold_command);
@@ -330,6 +354,9 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
 #endif
     }
     }
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (leader && diagnostics_enabled) diagnostic_times[3] = diagnostic_globaltimer_ns();
+#endif
 #ifdef CUDMGKRNL_TESTING
     observe_cta_progress(ring, kTestPhaseBeforeWorkBarrier, ticket, consumed,
                          diagnostic_dispatch_iteration,
@@ -348,6 +375,9 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
     }
 #endif
     grid.sync();
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (leader && diagnostics_enabled) diagnostic_times[4] = diagnostic_globaltimer_ns();
+#endif
 #ifdef CUDMGKRNL_TESTING
     observe_cta_progress(ring, kTestPhaseWorkBarrierDone, ticket, consumed,
                          diagnostic_dispatch_iteration,
@@ -357,12 +387,28 @@ __global__ void persistent_kernel(PersistentCommandRing* ring) {
     if (leader) {
       cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> completed(ring->completed);
       completed.store(consumed, cuda::memory_order_release);
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      if (diagnostics_enabled) diagnostic_times[5] = diagnostic_globaltimer_ns();
+#endif
 #ifdef CUDMGKRNL_TESTING
       if (diagnostic_load(ring->test_observation_enabled) != 0)
         diagnostic_store(ring->test_dispatcher_observation.completed, consumed);
 #endif
     }
     grid.sync();
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (leader && diagnostics_enabled) {
+      auto& record = ring->diagnostic_records[(ticket - 1) % kPersistentRingCapacity];
+      cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> valid(record.valid_ticket);
+      valid.store(0, cuda::memory_order_relaxed);
+      record.cta_count = gridDim.x;
+      record.epoch = ring->diagnostic_epoch;
+      record.element_count = command.element_count;
+      for (std::uint32_t event = 0; event < 6; ++event)
+        record.device_globaltimer_ns[event] = diagnostic_times[event];
+      valid.store(ticket, cuda::memory_order_release);
+    }
+#endif
 #ifdef CUDMGKRNL_TESTING
     observe_cta_progress(ring, kTestPhaseCompletionBarrierDone, ticket, consumed,
                          diagnostic_dispatch_iteration, 0);

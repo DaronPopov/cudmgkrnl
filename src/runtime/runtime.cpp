@@ -5,6 +5,9 @@
 #include "execution/epoch_history.hpp"
 #include "execution/submission_records.hpp"
 #include "memory/device_allocation.hpp"
+#ifdef CUDMGKRNL_DIAGNOSTICS
+#include "diagnostic_hooks.hpp"
+#endif
 #ifdef CUDMGKRNL_TESTING
 #include "testing/runtime_probe.hpp"
 #include "testing/runtime_test_hooks.hpp"
@@ -250,6 +253,9 @@ struct Runtime::Impl {
   std::vector<Slot> slots;
   detail::PersistentCommandRing* host_ring = nullptr;
   detail::PersistentCommandRing* device_ring = nullptr;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  bool diagnostics_enabled = false;
+#endif
 #ifdef CUDMGKRNL_TESTING
   detail::testing::CommandObservation retired_test_observation{};
   bool retired_test_observation_valid = false;
@@ -1349,6 +1355,10 @@ EpochHandle Runtime::begin_epoch() {
     impl_->host_ring = new (host_memory) detail::PersistentCommandRing{};
     impl_->host_ring->capacity = static_cast<std::uint32_t>(impl_->config.submission_capacity);
     impl_->host_ring->idle_sleep_cycles = impl_->config.persistent_idle_sleep_cycles;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    impl_->host_ring->diagnostic_epoch = generation;
+    impl_->host_ring->diagnostic_enabled = impl_->diagnostics_enabled ? 1U : 0U;
+#endif
     impl_->ring_epoch_generation = generation;
     void* device_memory = nullptr;
 #ifdef CUDMGKRNL_TESTING
@@ -1748,6 +1758,53 @@ void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation) {
   runtime.impl_->epochs.set_next_generation(generation);
 }
 }  // namespace testing
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+namespace diagnostics {
+void enable(Runtime& runtime, bool enabled) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (!runtime.impl_->admitted)
+    throw std::logic_error("Diagnostic mode requires a running Runtime");
+  if (runtime.impl_->host_ring)
+    throw std::logic_error("Diagnostic mode must be selected before epoch activation");
+  runtime.impl_->diagnostics_enabled = enabled;
+}
+
+std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring) throw std::logic_error("Diagnostic snapshot requires an active resident epoch");
+  if (ring->diagnostic_enabled == 0)
+    throw std::logic_error("Diagnostic record collection is disabled for this epoch");
+  runtime.impl_->observe_persistent();
+  const auto published = system_load(ring->published);
+  if (system_load(ring->completed) != published || !runtime.impl_->queue.empty())
+    throw std::logic_error("Diagnostic snapshot requires all published commands to complete");
+  const auto count = std::min<std::size_t>(published, detail::kPersistentRingCapacity);
+  if (count && (!destination || capacity < count))
+    throw std::length_error("Diagnostic destination is smaller than the retained record window");
+  const auto first = published - static_cast<std::uint32_t>(count) + 1;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto ticket = first + static_cast<std::uint32_t>(i);
+    const auto& source = ring->diagnostic_records[(ticket - 1) % detail::kPersistentRingCapacity];
+    cuda::atomic_ref<std::uint32_t, cuda::thread_scope_system> valid(
+        const_cast<std::uint32_t&>(source.valid_ticket));
+    while (valid.load(cuda::memory_order_acquire) != ticket) {
+      if (std::chrono::steady_clock::now() >= deadline)
+        throw std::runtime_error("Timed out waiting for a completed diagnostic record");
+      std::this_thread::yield();
+    }
+    destination[i] = {ticket, source.cta_count, source.epoch, source.element_count,
+                      {source.device_globaltimer_ns[0], source.device_globaltimer_ns[1],
+                       source.device_globaltimer_ns[2], source.device_globaltimer_ns[3],
+                       source.device_globaltimer_ns[4], source.device_globaltimer_ns[5]}};
+    if (destination[i].epoch != runtime.impl_->ring_epoch_generation)
+      throw std::runtime_error("Diagnostic epoch identity mismatch");
+  }
+  return count;
+}
+}  // namespace diagnostics
 #endif
 }  // namespace detail
 }  // namespace cudmgkrnl

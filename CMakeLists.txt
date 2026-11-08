@@ -16,6 +16,7 @@ math(EXPR CUDMGKRNL_GPU_TIMEOUT_SHORT "60 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 math(EXPR CUDMGKRNL_GPU_TIMEOUT_MAPPING "90 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 math(EXPR CUDMGKRNL_GPU_TIMEOUT_RUNTIME "180 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 option(CUDMGKRNL_ENABLE_EXTENDED_STRESS "Register the long PASS 07 CUDA stress test" OFF)
+option(CUDMGKRNL_BUILD_DIAGNOSTICS "Build isolated PASS 09 diagnostic probes and tests" OFF)
 set(CUDMGKRNL_SOAK_DURATION_SEC "0" CACHE STRING
     "Register a PASS 07 CUDA soak test for this many seconds (0 disables it)")
 if(NOT CUDMGKRNL_SOAK_DURATION_SEC MATCHES "^[0-9]+$")
@@ -50,9 +51,10 @@ add_executable(cudmgkrnl_smoke examples/smoke/main.cpp)
 target_link_libraries(cudmgkrnl_smoke PRIVATE cudmgkrnl_cuda_smoke CUDA::cudart)
 target_compile_features(cudmgkrnl_smoke PRIVATE cxx_std_20)
 
-add_library(cudmgkrnl_runtime STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
+set(CUDMGKRNL_RUNTIME_SOURCES src/runtime/runtime.cpp src/execution/submission_records.cpp
   src/execution/epoch_history.cpp src/cuda/kernels.cu
   src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp)
+add_library(cudmgkrnl_runtime STATIC ${CUDMGKRNL_RUNTIME_SOURCES})
 add_library(cudmgkrnl::runtime ALIAS cudmgkrnl_runtime)
 set_target_properties(cudmgkrnl_runtime PROPERTIES EXPORT_NAME runtime)
 target_include_directories(cudmgkrnl_runtime PUBLIC
@@ -65,6 +67,40 @@ set_target_properties(cudmgkrnl_runtime PROPERTIES
   CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
   CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS OFF
   POSITION_INDEPENDENT_CODE ON)
+
+if(CUDMGKRNL_BUILD_DIAGNOSTICS)
+  add_library(cudmgkrnl_runtime_diagnostic STATIC ${CUDMGKRNL_RUNTIME_SOURCES})
+  target_include_directories(cudmgkrnl_runtime_diagnostic PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+      ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/kernel_api/diagnostics)
+  target_compile_features(cudmgkrnl_runtime_diagnostic PUBLIC cxx_std_20 cuda_std_20)
+  target_compile_definitions(cudmgkrnl_runtime_diagnostic PUBLIC CUDMGKRNL_DIAGNOSTICS=1)
+  target_link_libraries(cudmgkrnl_runtime_diagnostic PUBLIC CUDA::cudart)
+  set_target_properties(cudmgkrnl_runtime_diagnostic PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS OFF
+    POSITION_INDEPENDENT_CODE ON)
+  add_executable(cudmgkrnl_kernel_api_attribution_benchmark
+    benchmarks/kernel_api/diagnostics/attribution_benchmark.cu)
+  target_link_libraries(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE
+    cudmgkrnl_runtime_diagnostic CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE cxx_std_20 cuda_std_20)
+  target_compile_definitions(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE
+    CUDMGKRNL_DIAGNOSTIC_CMAKE_VERSION="${CMAKE_VERSION}")
+  set_target_properties(cudmgkrnl_kernel_api_attribution_benchmark PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  add_executable(cudmgkrnl_kernel_api_sync_probe
+    benchmarks/kernel_api/diagnostics/sync_probe.cu)
+  target_link_libraries(cudmgkrnl_kernel_api_sync_probe PRIVATE CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_sync_probe PRIVATE cxx_std_20 cuda_std_20)
+  target_compile_definitions(cudmgkrnl_kernel_api_sync_probe PRIVATE
+    CUDMGKRNL_DIAGNOSTIC_CMAKE_VERSION="${CMAKE_VERSION}")
+  set_target_properties(cudmgkrnl_kernel_api_sync_probe PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+endif()
 
 install(TARGETS cudmgkrnl_runtime EXPORT cudmgkrnlTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -364,6 +400,43 @@ if(BUILD_TESTING)
         COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
           --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_kernel_api_external>)
       set_tests_properties(cudmgkrnl_kernel_api_external_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+    endforeach()
+  endif()
+endif()
+
+if(BUILD_TESTING AND CUDMGKRNL_BUILD_DIAGNOSTICS)
+  set(CUDMGKRNL_DIAGNOSTIC_BENCH $<TARGET_FILE:cudmgkrnl_kernel_api_attribution_benchmark>)
+  add_test(NAME cudmgkrnl_kernel_api_diagnostic_correctness
+    COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body minimal --n 1 --depth 1
+      --iterations 20 --warmup 3 --repetitions 2 --diagnostics on)
+  add_test(NAME cudmgkrnl_kernel_api_diagnostic_multicta
+    COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body multi8 --n 4096 --ctas 4 --depth 8
+      --iterations 32 --warmup 4 --repetitions 2 --diagnostics on)
+  add_test(NAME cudmgkrnl_kernel_api_diagnostic_ring_reuse
+    COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body minimal --n 1 --depth 64
+      --iterations 1100 --warmup 0 --repetitions 1 --diagnostics on)
+  add_test(NAME cudmgkrnl_kernel_api_diagnostic_disabled
+    COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body arithmetic --n 127 --depth 8
+      --iterations 32 --warmup 4 --repetitions 2 --diagnostics off)
+  add_test(NAME cudmgkrnl_kernel_api_sync_probe
+    COMMAND cudmgkrnl_kernel_api_sync_probe --barriers 100 --repetitions 5)
+  set_tests_properties(
+    cudmgkrnl_kernel_api_diagnostic_correctness
+    cudmgkrnl_kernel_api_diagnostic_multicta
+    cudmgkrnl_kernel_api_diagnostic_ring_reuse
+    cudmgkrnl_kernel_api_diagnostic_disabled
+    cudmgkrnl_kernel_api_sync_probe PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+  if(CUDMGKRNL_COMPUTE_SANITIZER)
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_kernel_api_diagnostic_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body multi8 --n 4096
+          --ctas 4 --depth 8 --iterations 20 --warmup 3 --repetitions 1 --diagnostics on)
+      set_tests_properties(cudmgkrnl_kernel_api_diagnostic_${CUDMGKRNL_SANITIZER} PROPERTIES
         RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
         TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
     endforeach()

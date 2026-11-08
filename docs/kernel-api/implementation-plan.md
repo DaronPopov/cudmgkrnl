@@ -251,3 +251,14 @@ completion latency and lower confirmed throughput for every compared case. Four 
 improved large resident cases without reversing that result. Clean Debug and Release CTest passed;
 focused benchmark Memcheck, Racecheck and Synccheck passed. See [PASS 08 results](pass08-results.md)
 and the machine-readable records in `performance/`.
+
+**PASS 09 actual outcome.** An opt-in diagnostic dispatcher build adds bounded per-ticket
+device-globaltimer records without changing the normal target. The source inventory confirms
+system-scope release/acquire publication and completion, three cooperative grid synchronization
+points per command, and host polling/sleep. On the RTX 3070 the standalone 1,000-iteration probe
+measured about 686–695 ns per grid barrier versus 18.4 ns per CTA barrier, subject to 1.024 us
+timer quantization. Host observation for tiny depth-1 resident commands clustered around the
+configured 50 us sleep and scheduler delay. Diagnostic instrumentation materially perturbed some
+workloads, so its device stage times are coarse attribution evidence only. The report does not
+attribute the complete ordinary/resident gap to a single cause and leaves optimization readiness
+unqualified. See [PASS 09 results](pass09-results.md) and [diagnostic methodology](diagnostics/timing-methodology.md).

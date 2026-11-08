@@ -284,7 +284,11 @@ the toolchain and hardware listed in `pass06-results.md` only.
 PASS 08 measures submission-call duration, per-handle host completion observation, and epoch
 activation/drain with `steady_clock`. These values are host-observed intervals. The persistent
 dispatcher spans multiple commands, so its kernel lifetime cannot represent individual command
-execution time. See [the measurement methodology](performance/methodology.md).
+execution time. PASS 09's opt-in diagnostic target samples selected dispatcher stages using
+same-lane device `%globaltimer` reads and a fixed epoch ring; it does not add timestamps to the
+normal runtime target. The device timer is target-specific and quantized on the qualified GPU,
+and the leader-lane work sample is not whole-grid body completion. See [the PASS 08 measurement
+methodology](performance/methodology.md) and [PASS 09 diagnostic boundaries](diagnostics/boundary-inventory.md).
 
 ## Explicitly unsupported in the first API
 

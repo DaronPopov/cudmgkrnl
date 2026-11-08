@@ -73,6 +73,9 @@ PASS 08's controlled ordinary/resident benchmark is built as
 [the benchmark guide](benchmarks/kernel_api/README.md). Its qualification data is in
 [PASS 08 results](docs/kernel-api/pass08-results.md).
 
+PASS 09's opt-in resident diagnostic tools and measurement limits are documented in
+[the diagnostic guide](docs/kernel-api/diagnostics/README.md) and [PASS 09 results](docs/kernel-api/pass09-results.md).
+
 Register extended stress with `-DCUDMGKRNL_ENABLE_EXTENDED_STRESS=ON`; register a CTest soak with
 `-DCUDMGKRNL_SOAK_DURATION_SEC=600`. The harness and result interpretation are described in
 [docs/testing.md](docs/testing.md) and [PASS 07 results](docs/kernel-api/pass07-results.md).

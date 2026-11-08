@@ -139,10 +139,22 @@ struct alignas(64) PersistentCommandRing {
   // Fixed bounded CTA partials; lifetime is the ring lifetime and therefore
   // extends through confirmed cooperative-kernel retirement.
   alignas(16) double reduction_partials[kPersistentRingCapacity]{};
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  std::uint64_t diagnostic_epoch = 0;
+  std::uint32_t diagnostic_enabled = 0;
+  struct alignas(8) DiagnosticSlot {
+    alignas(4) std::uint32_t valid_ticket = 0;
+    std::uint32_t cta_count = 0;
+    std::uint64_t epoch = 0;
+    std::uint64_t element_count = 0;
+    std::uint64_t device_globaltimer_ns[6]{};
+  };
+  DiagnosticSlot diagnostic_records[kPersistentRingCapacity]{};
+#endif
 };
 
 static_assert(std::is_trivially_copyable_v<PersistentCommandRing>);
-#ifdef CUDMGKRNL_TESTING
+#if defined(CUDMGKRNL_TESTING) || defined(CUDMGKRNL_DIAGNOSTICS)
 static_assert(sizeof(PersistentCommandRing) < 300000);
 static_assert(offsetof(PersistentCommandRing, commands) < 200000);
 #else

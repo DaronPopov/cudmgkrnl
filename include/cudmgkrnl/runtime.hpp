@@ -18,6 +18,13 @@ struct LogicalGeometry;
 template <class Body> class KernelDescriptor;
 }
 namespace detail {
+#ifdef CUDMGKRNL_DIAGNOSTICS
+namespace diagnostics {
+struct Record;
+void enable(Runtime& runtime, bool enabled);
+std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity);
+}
+#endif
 #ifdef CUDMGKRNL_TESTING
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count);
@@ -225,6 +232,11 @@ class Runtime {
   [[nodiscard]] int device_id() const noexcept;
 
  private:
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  friend void detail::diagnostics::enable(Runtime&, bool);
+  friend std::size_t detail::diagnostics::snapshot(Runtime&, detail::diagnostics::Record*,
+                                                   std::size_t);
+#endif
 #ifdef CUDMGKRNL_TESTING
   friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
   friend void detail::testing::hold_kernel_exit(Runtime&);
