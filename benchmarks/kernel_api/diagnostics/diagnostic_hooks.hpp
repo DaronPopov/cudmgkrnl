@@ -30,7 +30,9 @@ struct WaitMetrics {
   std::uint64_t table_misses = 0;
   std::uint64_t mutex_contentions = 0;
   std::uint64_t mutex_acquire_wait_ns = 0;
+  std::uint64_t mutex_max_acquire_wait_ns = 0;
   std::uint64_t mutex_hold_ns = 0;
+  std::uint64_t mutex_max_hold_ns = 0;
   std::uint64_t mutex_calls = 0;
   std::uint64_t mutex_hold_calls = 0;
   std::uint64_t trace_records = 0;

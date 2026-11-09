@@ -45,6 +45,8 @@ bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeo
 void hold_kernel_command(Runtime& runtime);
 void release_kernel_command(Runtime& runtime);
 bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+bool wait_for_published_commands_to_complete(Runtime& runtime,
+                                            std::chrono::milliseconds timeout);
 void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
 void hold_resident_worker_after_partial(Runtime& runtime, std::uint32_t cta);
 void release_resident_worker(Runtime& runtime);
@@ -263,6 +265,8 @@ class Runtime {
   friend void detail::testing::hold_kernel_command(Runtime&);
   friend void detail::testing::release_kernel_command(Runtime&);
   friend bool detail::testing::wait_for_kernel_command_hold(Runtime&, std::chrono::milliseconds);
+  friend bool detail::testing::wait_for_published_commands_to_complete(
+      Runtime&, std::chrono::milliseconds);
   friend void detail::testing::hold_resident_worker(Runtime&, std::uint32_t);
   friend void detail::testing::hold_resident_worker_after_partial(Runtime&, std::uint32_t);
   friend void detail::testing::release_resident_worker(Runtime&);

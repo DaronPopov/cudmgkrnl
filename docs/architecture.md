@@ -458,3 +458,22 @@ release, transfer, submission, epoch start, and arena-stat queries; `synchronize
 can retry confirmation before clearing the guard and reclaiming memory. The 1,048,576-element
 oracle passed ten consecutive runs with the stream-ordered path. This production correction was
 driven by the new E2E regression, not by a timing-only observation.
+
+### PASS 14: host Runtime concurrency and lock lifetime
+
+The host Runtime has one lifecycle mutex protecting mutable records, submission queues, buffer
+slots/pins, epochs, recovery, and shutdown. `wait()` currently holds it through acquire observation,
+stream-query checks, and fixed/adaptive scheduling sleeps; CUDA stream and memory operations can
+also block while holding it. This serializes `status()`, submissions, drains, buffer operations, and
+other waiters. The lock is a correctness safeguard as well as a head-of-line blocking cost, and
+`std::mutex` does not promise fairness. PASS 14's controlled interleavings and multi-caller
+diagnostic matrix found no repeatable lifecycle error; they did confirm that competing operations
+can wait for the active command's host wait interval. The default remains fixed and adaptive remains
+the low-latency opt-in policy. No lock scope or completion authority changed.
+
+The source-grounded lock map, invariants, linearization points, deterministic test outcomes,
+contention measurements, and proof obligations for any future unlock/relock design are in the
+[PASS 14 concurrency audit](kernel-api/pass14-concurrency-audit.md) and
+[PASS 14 results](kernel-api/pass14-results.md). Any future lock-lifetime change must preserve
+Runtime and command-handle lifetime, epoch and record generation qualification, single retirement
+authority, buffer pins, and confirmed device exit before resource reclamation.

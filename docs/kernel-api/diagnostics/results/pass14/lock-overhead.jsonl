@@ -1,0 +1,10 @@
+{"calls_per_trial": 1000000, "median_ns_per_call": 5.195, "p95_ns_per_call": 5.354, "process_repetition": 1, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "production"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 74.253, "p95_ns_per_call": 75.105, "process_repetition": 1, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "diagnostic"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 76.304, "p95_ns_per_call": 84.092, "process_repetition": 2, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "diagnostic"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 5.409, "p95_ns_per_call": 5.635, "process_repetition": 2, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "production"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 5.15, "p95_ns_per_call": 5.569, "process_repetition": 3, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "production"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 71.449, "p95_ns_per_call": 72.64, "process_repetition": 3, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "diagnostic"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 71.793, "p95_ns_per_call": 72.775, "process_repetition": 4, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "diagnostic"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 5.232, "p95_ns_per_call": 5.324, "process_repetition": 4, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "production"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 5.336, "p95_ns_per_call": 5.782, "process_repetition": 5, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "production"}
+{"calls_per_trial": 1000000, "median_ns_per_call": 70.861, "p95_ns_per_call": 72.68, "process_repetition": 5, "schema": "cudmgkrnl.pass14.lock_overhead.v1", "trials": 9, "variant": "diagnostic"}

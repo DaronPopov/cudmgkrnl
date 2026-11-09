@@ -53,16 +53,24 @@ std::atomic<std::uint64_t> next_runtime_id{1};
 #ifdef CUDMGKRNL_DIAGNOSTICS
 std::atomic<std::uint64_t> diagnostic_mutex_contentions{0};
 std::atomic<std::uint64_t> diagnostic_mutex_acquire_wait_ns{0};
+std::atomic<std::uint64_t> diagnostic_mutex_max_acquire_wait_ns{0};
 std::atomic<std::uint64_t> diagnostic_mutex_hold_ns{0};
+std::atomic<std::uint64_t> diagnostic_mutex_max_hold_ns{0};
 std::atomic<std::uint64_t> diagnostic_mutex_calls{0};
 std::atomic<std::uint64_t> diagnostic_mutex_hold_calls{0};
+void diagnostic_max(std::atomic<std::uint64_t>& maximum, std::uint64_t value) noexcept {
+  auto current = maximum.load(std::memory_order_relaxed);
+  while (current < value && !maximum.compare_exchange_weak(
+      current, value, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+}
 thread_local std::uint64_t diagnostic_next_wait_age_ns = 0;
 struct DiagnosticMutexHoldTimer {
   std::chrono::steady_clock::time_point acquired = std::chrono::steady_clock::now();
   ~DiagnosticMutexHoldTimer() {
-    diagnostic_mutex_hold_ns.fetch_add(static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now() - acquired).count()), std::memory_order_relaxed);
+    const auto held = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - acquired).count());
+    diagnostic_mutex_hold_ns.fetch_add(held, std::memory_order_relaxed);
+    diagnostic_max(diagnostic_mutex_max_hold_ns, held);
     diagnostic_mutex_hold_calls.fetch_add(1, std::memory_order_relaxed);
   }
 };
@@ -98,15 +106,24 @@ std::unique_lock<std::mutex> lock_runtime_mutex(std::mutex& mutex) {
     diagnostic_mutex_contentions.fetch_add(1, std::memory_order_relaxed);
     mutex.lock();
   }
-  diagnostic_mutex_acquire_wait_ns.fetch_add(static_cast<std::uint64_t>(
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now() - started).count()), std::memory_order_relaxed);
+  const auto waited = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now() - started).count());
+  diagnostic_mutex_acquire_wait_ns.fetch_add(waited, std::memory_order_relaxed);
+  diagnostic_max(diagnostic_mutex_max_acquire_wait_ns, waited);
   diagnostic_mutex_calls.fetch_add(1, std::memory_order_relaxed);
   return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
 #else
   return std::unique_lock<std::mutex>(mutex);
 #endif
 }
+#if defined(CUDMGKRNL_DIAGNOSTICS)
+#define CUDMGKRNL_RUNTIME_LOCK(mutex) \
+  auto lock = lock_runtime_mutex(mutex); DiagnosticMutexHoldTimer mutex_hold_timer
+#elif defined(CUDMGKRNL_TESTING)
+#define CUDMGKRNL_RUNTIME_LOCK(mutex) auto lock = lock_runtime_mutex(mutex)
+#else
+#define CUDMGKRNL_RUNTIME_LOCK(mutex) std::lock_guard lock(mutex)
+#endif
 #ifdef CUDMGKRNL_TESTING
 detail::testing::CommandObservation snapshot_command_ring(
     detail::PersistentCommandRing* ring, std::uint32_t ticket) {
@@ -482,7 +499,7 @@ Runtime::~Runtime() noexcept {
     std::fprintf(stderr, "Runtime destructor cleanup failed: %s\n", error.what());
   }
   {
-    std::lock_guard lock(impl_->mutex);
+    CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
     if (impl_->host_ring) {
       std::fprintf(stderr, "Runtime destructor retaining CUDA resources because dispatcher exit was not confirmed\n");
       impl_ = nullptr;
@@ -538,7 +555,7 @@ Runtime::~Runtime() noexcept {
 }
 
 void Runtime::start() {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (impl_->admitted) throw std::logic_error("Runtime is already running");
   if (impl_->stopped) throw std::logic_error("Runtime cannot be restarted after shutdown");
   if (impl_->stream || impl_->pool) throw std::logic_error("Runtime has CUDA resources awaiting cleanup");
@@ -586,7 +603,7 @@ void Runtime::start() {
 }
 
 void Runtime::synchronize() {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted || !impl_->stream) throw std::logic_error("Runtime synchronization requires Running state");
   impl_->require_memory_ops_available();
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
@@ -602,7 +619,7 @@ void Runtime::synchronize() {
 }
 
 BufferHandle Runtime::allocate(std::size_t bytes) {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted || !impl_->pool) throw std::logic_error("Allocation requires Running state and an arena");
   impl_->require_memory_ops_available();
   impl_->require_transfers_confirmed();
@@ -631,7 +648,7 @@ BufferHandle Runtime::allocate(std::size_t bytes) {
 }
 
 void Runtime::release(BufferHandle handle) {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Release requires Running state");
   impl_->require_memory_ops_available();
   impl_->require_transfers_confirmed();
@@ -652,7 +669,7 @@ void Runtime::release(BufferHandle handle) {
 }
 
 void Runtime::upload(BufferHandle handle, const void* source, std::size_t bytes) {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Upload requires Running state");
   impl_->require_memory_ops_available();
   impl_->require_transfers_confirmed();
@@ -682,7 +699,7 @@ void Runtime::upload(BufferHandle handle, const void* source, std::size_t bytes)
 }
 
 void Runtime::download(BufferHandle handle, void* destination, std::size_t bytes) {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Download requires Running state");
   impl_->require_memory_ops_available();
   impl_->require_transfers_confirmed();
@@ -741,7 +758,7 @@ SubmissionHandle Runtime::submit_sum_float_impl(const mapping::SumFloatDescripto
   if (!workload.input.valid() || !workload.output.valid())
     throw std::invalid_argument("SumFloat is missing a buffer handle");
   const auto input_bytes = static_cast<std::size_t>(workload.element_count) * sizeof(float);
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("SumFloat submission requires Running state");
   impl_->require_transfers_confirmed();
   if (required_epoch) {
@@ -831,7 +848,7 @@ SubmissionHandle Runtime::submit_sum_float_impl(const mapping::SumFloatDescripto
 SubmissionHandle Runtime::submit_impl(const WorkloadDescriptor& workload,
                                       const EpochHandle* required_epoch) {
   const auto required_bytes = validate_workload_shape(workload);
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
 #ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::SubmitLocked);
 #endif
@@ -967,7 +984,7 @@ SubmissionHandle Runtime::submit_mapped_impl(
     throw std::invalid_argument("Clamped affine arguments must be finite and ordered");
   }
   const auto required_bytes = static_cast<std::size_t>(workload.geometry.work_items) * sizeof(float);
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
 #ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::SubmitLocked);
 #endif
@@ -1107,7 +1124,7 @@ SubmissionHandle Runtime::submit_kernel_impl(
     required_bytes[i] = static_cast<std::size_t>(work_items) * element_sizes[i];
   }
 
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Registered kernel submission requires Running state");
   impl_->require_transfers_confirmed();
   const auto dispatcher_state = impl_->dispatcher_state();
@@ -1254,7 +1271,7 @@ void Runtime::register_kernel_impl(const void* registration_key,
   if (!registration_key || !resolve_entry ||
       entry_size != sizeof(detail::IndependentDeviceEntry))
     throw std::invalid_argument("Registered kernel entry metadata is invalid");
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted) throw std::logic_error("Kernel registration requires Running state");
   impl_->require_transfers_confirmed();
   const auto state = impl_->dispatcher_state();
@@ -1276,12 +1293,7 @@ void Runtime::register_kernel_impl(const void* registration_key,
 }
 
 SubmissionState Runtime::status(SubmissionHandle handle) const {
-#ifdef CUDMGKRNL_DIAGNOSTICS
-  auto lock = lock_runtime_mutex(impl_->mutex);
-  DiagnosticMutexHoldTimer mutex_hold_timer;
-#else
-  std::lock_guard lock(impl_->mutex);
-#endif
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   const_cast<Impl*>(impl_)->observe_persistent();
   if (!handle.valid()) throw std::invalid_argument("Invalid submission handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
@@ -1295,11 +1307,7 @@ void Runtime::wait(SubmissionHandle handle) {
 #ifdef CUDMGKRNL_DIAGNOSTICS
   const auto wait_call_entry = detail::ObservationController::Clock::now();
 #endif
-  auto lock = lock_runtime_mutex(impl_->mutex);
-#ifdef CUDMGKRNL_DIAGNOSTICS
-  DiagnosticMutexHoldTimer mutex_hold_timer;
-  const auto lock_acquired = detail::ObservationController::Clock::now();
-#endif
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
 #ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::WaitLocked);
 #endif
@@ -1559,7 +1567,7 @@ void Runtime::wait(SubmissionHandle handle) {
 }
 
 EpochHandle Runtime::begin_epoch() {
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted || !impl_->stream)
     throw std::logic_error("Epoch creation requires Running state");
   impl_->require_transfers_confirmed();
@@ -1673,13 +1681,13 @@ EpochHandle Runtime::begin_epoch() {
 void Runtime::activate_persistent_dispatcher() { (void)begin_epoch(); }
 
 EpochHandle Runtime::current_epoch() const {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   const auto* epoch = impl_->epochs.current();
   return epoch ? EpochHandle(epoch->generation, impl_->identity) : EpochHandle{};
 }
 
 EpochStatus Runtime::epoch_status(EpochHandle handle) const {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!handle.valid()) throw std::invalid_argument("Invalid epoch handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
   const auto* epoch = impl_->epochs.find(handle.generation_);
@@ -1699,7 +1707,7 @@ EpochStatus Runtime::epoch_status(EpochHandle handle) const {
 }
 
 void Runtime::drain_epoch(EpochHandle handle) {
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!handle.valid()) throw std::invalid_argument("Invalid epoch handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Epoch belongs to another runtime");
   auto* epoch = impl_->epochs.find(handle.generation_);
@@ -1716,7 +1724,7 @@ void Runtime::drain_epoch(EpochHandle handle) {
 }
 
 void Runtime::drain_persistent_dispatcher() {
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   const auto* epoch = impl_->epochs.current();
   if (!epoch || epoch->state == EpochState::Retired) return;
   if (!impl_->stream) throw std::logic_error("Persistent dispatcher has no runtime stream");
@@ -1728,7 +1736,7 @@ void Runtime::drain_persistent_dispatcher() {
 }
 
 DispatcherStats Runtime::dispatcher_stats() const {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   const_cast<Impl*>(impl_)->observe_persistent();
   DispatcherStats result{};
   result.state = impl_->dispatcher_state();
@@ -1748,7 +1756,7 @@ DispatcherStats Runtime::dispatcher_stats() const {
 }
 
 ArenaStats Runtime::arena_stats() const {
-  std::lock_guard lock(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (!impl_->admitted || !impl_->pool) throw std::logic_error("Arena statistics require Running state");
   impl_->require_transfers_confirmed();
   check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
@@ -1764,7 +1772,7 @@ ArenaStats Runtime::arena_stats() const {
 }
 
 void Runtime::shutdown() {
-  auto lock = lock_runtime_mutex(impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(impl_->mutex);
   if (impl_->stopped) return;
   impl_->admitted = false;
   if (!impl_->stream) {
@@ -1825,7 +1833,7 @@ namespace detail {
 #ifdef CUDMGKRNL_TESTING
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->admitted || !runtime.impl_->stream)
     throw std::logic_error("Runtime probe requires Running state");
   runtime.impl_->require_memory_ops_available();
@@ -1851,7 +1859,7 @@ void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHan
 }
 namespace testing {
 void use_predictive_observation(Runtime& runtime) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (runtime.impl_->host_ring)
     throw std::logic_error("Test observation policy must be selected before epoch activation");
   runtime.impl_->observation_policy = ObservationPolicy::Predictive;
@@ -1900,8 +1908,20 @@ bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds ti
   }
   return ring != nullptr;
 }
+bool wait_for_published_commands_to_complete(Runtime& runtime,
+                                             std::chrono::milliseconds timeout) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  auto* ring = runtime.impl_->host_ring;
+  if (!ring) return false;
+  const auto target = system_load(ring->published);
+  while (system_load(ring->completed) < target) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::microseconds(50));
+  }
+  return true;
+}
 void hold_resident_worker(Runtime& runtime, std::uint32_t cta) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   auto* ring = runtime.impl_->host_ring;
   if (!ring || cta >= runtime.impl_->config.persistent_worker_ctas)
     throw std::out_of_range("Test resident worker CTA is unavailable");
@@ -1912,7 +1932,7 @@ void hold_resident_worker(Runtime& runtime, std::uint32_t cta) {
   system_store(ring->test_hold_worker, 1);
 }
 void hold_resident_worker_after_partial(Runtime& runtime, std::uint32_t cta) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   auto* ring = runtime.impl_->host_ring;
   if (!ring || cta >= runtime.impl_->config.persistent_worker_ctas)
     throw std::out_of_range("Test resident worker CTA is unavailable");
@@ -1923,7 +1943,7 @@ void hold_resident_worker_after_partial(Runtime& runtime, std::uint32_t cta) {
   system_store(ring->test_hold_worker, 1);
 }
 void release_resident_worker(Runtime& runtime) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->host_ring)
     throw std::logic_error("Test worker release requires a retained command ring");
   system_store(runtime.impl_->host_ring->test_release_worker, 1);
@@ -1933,7 +1953,7 @@ bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds t
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   for (;;) {
     {
-      std::lock_guard lock(runtime.impl_->mutex);
+      CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
       if (!runtime.impl_->host_ring) return false;
       if (system_load(runtime.impl_->host_ring->test_worker_waiting) != 0) return true;
     }
@@ -1943,16 +1963,16 @@ bool wait_for_resident_worker_hold(Runtime& runtime, std::chrono::milliseconds t
 }
 
 bool persistent_ring_live(Runtime& runtime) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   return runtime.impl_->host_ring != nullptr;
 }
 std::uint32_t reduction_finalized_ticket(Runtime& runtime) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->host_ring) throw std::logic_error("Reduction finalization trace requires a live ring");
   return system_load(runtime.impl_->host_ring->test_sum_finalized_ticket);
 }
 void arm_command_observation(Runtime& runtime, std::uint32_t logical_index) {
-  std::lock_guard lock_runtime_mutex(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   auto* ring = runtime.impl_->host_ring;
   if (!ring) throw std::logic_error("Command observation requires an active dispatcher");
   if (runtime.impl_->config.persistent_worker_ctas > detail::kTestObservationMaxCtas)
@@ -1966,7 +1986,7 @@ void arm_command_observation(Runtime& runtime, std::uint32_t logical_index) {
 }
 
 CommandObservation read_command_observation(Runtime& runtime, std::uint32_t ticket) {
-  std::lock_guard lock_runtime_mutex(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   auto* ring = runtime.impl_->host_ring;
   if (ring) return snapshot_command_ring(ring, ticket);
   if (runtime.impl_->retired_test_observation_valid &&
@@ -1975,7 +1995,7 @@ CommandObservation read_command_observation(Runtime& runtime, std::uint32_t tick
   throw std::logic_error("No live or retired command observation is available");
 }
 CommandObservationLease lease_command_observation(Runtime& runtime, std::uint32_t ticket) {
-  std::lock_guard lock_runtime_mutex(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   auto* ring = runtime.impl_->host_ring;
   if (!ring) throw std::logic_error("Diagnostic observation lease requires a live dispatcher");
   if (ticket == 0 || ticket > system_load(ring->published))
@@ -1998,7 +2018,7 @@ void release_command_observation(CommandObservationLease& lease) {
   lease.ticket = 0;
 }
 void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (generation == 0) throw std::invalid_argument("Epoch generation zero is reserved");
   if (runtime.impl_->host_ring || (runtime.impl_->epochs.current() &&
       runtime.impl_->epochs.current()->state != EpochState::Retired))
@@ -2013,7 +2033,7 @@ void set_next_epoch_generation(Runtime& runtime, std::uint64_t generation) {
 #ifdef CUDMGKRNL_DIAGNOSTICS
 namespace diagnostics {
 void enable(Runtime& runtime, bool enabled) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->admitted)
     throw std::logic_error("Diagnostic mode requires a running Runtime");
   if (runtime.impl_->host_ring)
@@ -2022,7 +2042,7 @@ void enable(Runtime& runtime, bool enabled) {
 }
 
 void set_wait_policy(Runtime& runtime, WaitPolicy policy) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->admitted || runtime.impl_->host_ring)
     throw std::logic_error("Diagnostic wait policy must be selected before epoch activation");
   switch (policy) {
@@ -2037,32 +2057,36 @@ void set_wait_policy(Runtime& runtime, WaitPolicy policy) {
 }
 
 void reset_wait_predictor(Runtime& runtime) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->queue.empty())
     throw std::logic_error("Diagnostic predictor reset requires settled submissions");
   runtime.impl_->observation_controller.reset();
   diagnostic_mutex_contentions.store(0, std::memory_order_relaxed);
   diagnostic_mutex_acquire_wait_ns.store(0, std::memory_order_relaxed);
+  diagnostic_mutex_max_acquire_wait_ns.store(0, std::memory_order_relaxed);
   diagnostic_mutex_hold_ns.store(0, std::memory_order_relaxed);
+  diagnostic_mutex_max_hold_ns.store(0, std::memory_order_relaxed);
   diagnostic_mutex_calls.store(0, std::memory_order_relaxed);
   diagnostic_mutex_hold_calls.store(0, std::memory_order_relaxed);
 }
 
 WaitMetrics wait_metrics(Runtime& runtime) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   const auto stats = runtime.impl_->observation_controller.stats();
   return {stats.observations, stats.hits, stats.misses, stats.predictor_updates,
           stats.fallback_observations, stats.table_hits, stats.table_misses,
           diagnostic_mutex_contentions.load(std::memory_order_relaxed),
           diagnostic_mutex_acquire_wait_ns.load(std::memory_order_relaxed),
+          diagnostic_mutex_max_acquire_wait_ns.load(std::memory_order_relaxed),
           diagnostic_mutex_hold_ns.load(std::memory_order_relaxed),
+          diagnostic_mutex_max_hold_ns.load(std::memory_order_relaxed),
           diagnostic_mutex_calls.load(std::memory_order_relaxed),
           diagnostic_mutex_hold_calls.load(std::memory_order_relaxed),
           runtime.impl_->wait_trace_count, runtime.impl_->wait_trace_dropped};
 }
 
 void enable_wait_trace(Runtime& runtime, bool enabled) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   if (!runtime.impl_->queue.empty())
     throw std::logic_error("Wait trace configuration requires settled submissions");
   runtime.impl_->wait_trace_count = 0;
@@ -2073,7 +2097,7 @@ void enable_wait_trace(Runtime& runtime, bool enabled) {
 
 std::size_t snapshot_wait_trace(Runtime& runtime, WaitTraceRecord* destination,
                                 std::size_t capacity) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   const auto count = std::min(capacity, runtime.impl_->wait_trace_count);
   if (count && !destination) throw std::invalid_argument("Wait trace destination is null");
   std::copy_n(runtime.impl_->wait_trace.begin(), count, destination);
@@ -2085,7 +2109,7 @@ void set_next_wait_submission_age(std::uint64_t age_ns) noexcept {
 }
 
 std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity) {
-  std::lock_guard lock(runtime.impl_->mutex);
+  CUDMGKRNL_RUNTIME_LOCK(runtime.impl_->mutex);
   auto* ring = runtime.impl_->host_ring;
   if (!ring) throw std::logic_error("Diagnostic snapshot requires an active resident epoch");
   if (ring->diagnostic_enabled == 0)

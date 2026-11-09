@@ -55,10 +55,158 @@ void test_host_interleavings() {
   {
     DispatcherFixture f;
     f.runtime.activate_persistent_dispatcher();
+    const auto first_handle = f.runtime.submit(f.work);
+    const auto second_handle = f.runtime.submit(f.work);
+    Gate gate;
+    set_gate(Point::WaitLocked, &gate);
+    clear_mutex_contention();
+    std::exception_ptr first_error, second_error;
+    SubmissionState first_state = SubmissionState::Failed;
+    SubmissionState second_state = SubmissionState::Failed;
+    std::thread first([&] { try { f.runtime.wait(first_handle); } catch (...) { first_error = std::current_exception(); } });
+    const bool reached = gate.wait_until_reached(std::chrono::seconds(5));
+    if (!reached) { gate.release(); first.join(); throw std::runtime_error("first waiter checkpoint not reached"); }
+    std::latch second_started(1);
+    std::thread second([&] { second_started.count_down(); try { f.runtime.wait(second_handle); } catch (...) { second_error = std::current_exception(); } });
+    second_started.wait();
+    const bool contended = wait_for_mutex_contention(std::chrono::seconds(5));
+    gate.release();
+    first.join();
+    second.join();
+    if (first_error) std::rethrow_exception(first_error);
+    if (second_error) std::rethrow_exception(second_error);
+    first_state = f.runtime.status(first_handle);
+    second_state = f.runtime.status(second_handle);
+    require(contended && first_state == SubmissionState::Completed && second_state == SubmissionState::Completed,
+            "waiters on different commands did not both observe completion");
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    const auto handle = f.runtime.submit(f.work);
+    run_competing(Point::WaitLocked, [&] { f.runtime.wait(handle); },
+                  [&] { f.runtime.wait(handle); },
+                  "second waiter on the same command was not serialized");
+    require(f.runtime.status(handle) == SubmissionState::Completed,
+            "same-command waiters did not converge to Completed");
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    const auto handle = f.runtime.submit(f.work);
+    SubmissionState observed = SubmissionState::Failed;
+    run_competing(Point::WaitLocked, [&] { f.runtime.wait(handle); },
+                  [&] { observed = f.runtime.status(handle); },
+                  "status did not serialize behind a waiter");
+    require(observed == SubmissionState::Completed,
+            "status after competing wait did not return terminal completion");
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
     const auto handle = f.runtime.submit(f.work);
     run_competing(Point::WaitLocked, [&] { f.runtime.wait(handle); }, [&] { (void)f.runtime.submit(f.work); },
                   "submit was not serialized behind persistent wait");
     f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    hold_kernel_command(f.runtime);
+    const auto first = f.runtime.submit(f.work);
+    require(wait_for_kernel_command_hold(f.runtime, std::chrono::seconds(5)),
+            "sustained-submission command did not reach the deterministic device hold");
+    Gate gate;
+    set_gate(Point::WaitLocked, &gate);
+    clear_mutex_contention();
+    std::exception_ptr wait_error, submit_error;
+    std::thread waiter([&] { try { f.runtime.wait(first); } catch (...) { wait_error = std::current_exception(); } });
+    const bool reached = gate.wait_until_reached(std::chrono::seconds(5));
+    if (!reached) { gate.release(); waiter.join(); throw std::runtime_error("waiter did not hold lock during sustained-submission test"); }
+    std::atomic<std::size_t> submitted = 0;
+    std::thread submitter([&] {
+      try { for (std::size_t i = 0; i < 3; ++i) { (void)f.runtime.submit(f.work); ++submitted; } }
+      catch (...) { submit_error = std::current_exception(); }
+    });
+    const bool contended = wait_for_mutex_contention(std::chrono::seconds(5));
+    release_kernel_command(f.runtime);
+    require(wait_for_published_commands_to_complete(f.runtime, std::chrono::seconds(5)),
+            "held command failed to complete while submissions waited for the Runtime lock");
+    gate.release();
+    waiter.join();
+    submitter.join();
+    if (wait_error) std::rethrow_exception(wait_error);
+    if (submit_error) std::rethrow_exception(submit_error);
+    f.runtime.drain_persistent_dispatcher();
+    const auto stats = f.runtime.dispatcher_stats();
+    require(contended && submitted == 3 && stats.commands_published == 4 &&
+                stats.commands_completed == 4,
+            "sustained submissions failed to make progress after waiter released the lock");
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    hold_kernel_command(f.runtime);
+    const auto handle = f.runtime.submit(f.work);
+    require(wait_for_kernel_command_hold(f.runtime, std::chrono::seconds(5)),
+            "command did not reach the deterministic device hold");
+    bool timed_out = false;
+    arm(Fault::WaitTimeout);
+    Gate gate;
+    set_gate(Point::WaitLocked, &gate);
+    std::exception_ptr wait_error;
+    std::thread waiter([&] {
+      try { f.runtime.wait(handle); }
+      catch (const std::runtime_error&) { timed_out = true; }
+      catch (...) { wait_error = std::current_exception(); }
+    });
+    const bool reached = gate.wait_until_reached(std::chrono::seconds(5));
+    if (!reached) { gate.release(); waiter.join(); throw std::runtime_error("timeout race wait checkpoint not reached"); }
+    release_kernel_command(f.runtime);
+    require(wait_for_published_commands_to_complete(f.runtime, std::chrono::seconds(5)),
+            "device completion watermark did not advance before waiter timeout");
+    gate.release();
+    waiter.join();
+    if (wait_error) std::rethrow_exception(wait_error);
+    require(timed_out && f.runtime.status(handle) == SubmissionState::Completed,
+            "timeout racing device completion did not defer authority to verified status");
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    const auto epoch = f.runtime.begin_epoch();
+    const auto handle = f.runtime.submit(epoch, f.work);
+    SubmissionState observed = SubmissionState::Failed;
+    run_competing(Point::DrainLocked, [&] { f.runtime.drain_epoch(epoch); },
+                  [&] { observed = f.runtime.status(handle); },
+                  "status did not serialize with recovery/drain");
+    require(observed == SubmissionState::Completed &&
+                f.runtime.epoch_status(epoch).state == cudmgkrnl::EpochState::Retired,
+            "status/recovery interleaving did not retain a verified terminal record");
+    f.runtime.shutdown();
+  }
+  {
+    DispatcherFixture f;
+    f.runtime.activate_persistent_dispatcher();
+    hold_kernel_command(f.runtime);
+    const auto handle = f.runtime.submit(f.work);
+    require(wait_for_kernel_command_hold(f.runtime, std::chrono::seconds(5)),
+            "buffer-retention command did not reach device hold");
+    rejects([&] { f.runtime.release(f.a); },
+            "buffer release succeeded while device command retained the input");
+    release_kernel_command(f.runtime);
+    f.runtime.wait(handle);
+    f.runtime.drain_persistent_dispatcher();
+    f.runtime.release(f.a);
     f.runtime.shutdown();
   }
   {

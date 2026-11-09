@@ -107,6 +107,7 @@ bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeo
 void hold_kernel_command(Runtime& runtime);
 void release_kernel_command(Runtime& runtime);
 bool wait_for_kernel_command_hold(Runtime& runtime, std::chrono::milliseconds timeout);
+bool wait_for_published_commands_to_complete(Runtime& runtime, std::chrono::milliseconds timeout);
 void hold_resident_worker(Runtime& runtime, std::uint32_t cta);
 void hold_resident_worker_after_partial(Runtime& runtime, std::uint32_t cta);
 void release_resident_worker(Runtime& runtime);

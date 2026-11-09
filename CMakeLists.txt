@@ -17,6 +17,7 @@ math(EXPR CUDMGKRNL_GPU_TIMEOUT_MAPPING "90 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 math(EXPR CUDMGKRNL_GPU_TIMEOUT_RUNTIME "180 * ${CUDMGKRNL_TEST_TIMEOUT_SCALE}")
 option(CUDMGKRNL_ENABLE_EXTENDED_STRESS "Register the long PASS 07 CUDA stress test" OFF)
 option(CUDMGKRNL_BUILD_DIAGNOSTICS "Build isolated PASS 09 diagnostic probes and tests" OFF)
+option(CUDMGKRNL_BUILD_TSAN_REPRODUCER "Build the host is_running/shutdown race reproducer" OFF)
 set(CUDMGKRNL_SOAK_DURATION_SEC "0" CACHE STRING
     "Register a PASS 07 CUDA soak test for this many seconds (0 disables it)")
 if(NOT CUDMGKRNL_SOAK_DURATION_SEC MATCHES "^[0-9]+$")
@@ -97,6 +98,34 @@ if(CUDMGKRNL_BUILD_DIAGNOSTICS)
   set_target_properties(cudmgkrnl_kernel_api_attribution_benchmark PROPERTIES
     CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
     CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  add_executable(cudmgkrnl_kernel_api_concurrency_benchmark
+    benchmarks/kernel_api/diagnostics/concurrency_benchmark.cu)
+  target_include_directories(cudmgkrnl_kernel_api_concurrency_benchmark PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(cudmgkrnl_kernel_api_concurrency_benchmark PRIVATE
+    cudmgkrnl_runtime_diagnostic CUDA::cudart)
+  target_compile_features(cudmgkrnl_kernel_api_concurrency_benchmark PRIVATE cxx_std_20 cuda_std_20)
+  target_compile_definitions(cudmgkrnl_kernel_api_concurrency_benchmark PRIVATE
+    CUDMGKRNL_DIAGNOSTIC_CMAKE_VERSION="${CMAKE_VERSION}"
+    CUDMGKRNL_DIAGNOSTIC_BUILD_TYPE="$<CONFIG>")
+  set_target_properties(cudmgkrnl_kernel_api_concurrency_benchmark PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  foreach(lock_variant IN ITEMS production diagnostic)
+    add_executable(cudmgkrnl_lock_overhead_${lock_variant}
+      benchmarks/kernel_api/diagnostics/lock_overhead.cu)
+    if(lock_variant STREQUAL "diagnostic")
+      target_link_libraries(cudmgkrnl_lock_overhead_${lock_variant} PRIVATE cudmgkrnl_runtime_diagnostic CUDA::cudart)
+    else()
+      target_link_libraries(cudmgkrnl_lock_overhead_${lock_variant} PRIVATE cudmgkrnl_runtime CUDA::cudart)
+    endif()
+    target_compile_features(cudmgkrnl_lock_overhead_${lock_variant} PRIVATE cxx_std_20 cuda_std_20)
+    target_compile_definitions(cudmgkrnl_lock_overhead_${lock_variant} PRIVATE
+      CUDMGKRNL_LOCK_VARIANT="${lock_variant}")
+    set_target_properties(cudmgkrnl_lock_overhead_${lock_variant} PROPERTIES
+      CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+      CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  endforeach()
   add_executable(cudmgkrnl_kernel_api_sync_probe
     benchmarks/kernel_api/diagnostics/sync_probe.cu)
   target_link_libraries(cudmgkrnl_kernel_api_sync_probe PRIVATE CUDA::cudart)
@@ -132,6 +161,13 @@ set_target_properties(cudmgkrnl_kernel_api_benchmark PROPERTIES
   CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 
 if(BUILD_TESTING)
+  if(CUDMGKRNL_BUILD_TSAN_REPRODUCER)
+    add_executable(cudmgkrnl_is_running_tsan_reproducer
+      tests/host/is_running_tsan_reproducer.cpp)
+    target_link_libraries(cudmgkrnl_is_running_tsan_reproducer PRIVATE cudmgkrnl_runtime)
+    target_compile_features(cudmgkrnl_is_running_tsan_reproducer PRIVATE cxx_std_20)
+  endif()
+
   add_executable(cudmgkrnl_mapping_gpu_tests
     tests/mapping/mapping_gpu_tests.cu src/mapping/experimental_dispatch.cu)
   target_include_directories(cudmgkrnl_mapping_gpu_tests PRIVATE
