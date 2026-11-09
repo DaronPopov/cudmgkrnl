@@ -21,7 +21,12 @@ namespace detail {
 #ifdef CUDMGKRNL_DIAGNOSTICS
 namespace diagnostics {
 struct Record;
+struct WaitMetrics;
+enum class WaitPolicy : std::uint8_t;
 void enable(Runtime& runtime, bool enabled);
+void set_wait_policy(Runtime& runtime, WaitPolicy policy);
+void reset_wait_predictor(Runtime& runtime);
+WaitMetrics wait_metrics(Runtime& runtime);
 std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity);
 }
 #endif
@@ -29,6 +34,7 @@ std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity
 void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHandle output,
                                  std::size_t count);
 namespace testing {
+void use_predictive_observation(Runtime& runtime);
 void hold_kernel_exit(Runtime& runtime);
 void release_kernel_exit(Runtime& runtime);
 bool wait_for_kernel_exit_hold(Runtime& runtime, std::chrono::milliseconds timeout);
@@ -234,11 +240,15 @@ class Runtime {
  private:
 #ifdef CUDMGKRNL_DIAGNOSTICS
   friend void detail::diagnostics::enable(Runtime&, bool);
+  friend void detail::diagnostics::set_wait_policy(Runtime&, detail::diagnostics::WaitPolicy);
+  friend void detail::diagnostics::reset_wait_predictor(Runtime&);
+  friend detail::diagnostics::WaitMetrics detail::diagnostics::wait_metrics(Runtime&);
   friend std::size_t detail::diagnostics::snapshot(Runtime&, detail::diagnostics::Record*,
                                                    std::size_t);
 #endif
 #ifdef CUDMGKRNL_TESTING
   friend void detail::launch_runtime_buffer_probe(Runtime&, BufferHandle, BufferHandle, std::size_t);
+  friend void detail::testing::use_predictive_observation(Runtime&);
   friend void detail::testing::hold_kernel_exit(Runtime&);
   friend void detail::testing::release_kernel_exit(Runtime&);
   friend bool detail::testing::wait_for_kernel_exit_hold(Runtime&, std::chrono::milliseconds);

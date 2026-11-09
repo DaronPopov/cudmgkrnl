@@ -83,11 +83,14 @@ if(CUDMGKRNL_BUILD_DIAGNOSTICS)
     POSITION_INDEPENDENT_CODE ON)
   add_executable(cudmgkrnl_kernel_api_attribution_benchmark
     benchmarks/kernel_api/diagnostics/attribution_benchmark.cu)
+  target_include_directories(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE
     cudmgkrnl_runtime_diagnostic CUDA::cudart)
   target_compile_features(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE cxx_std_20 cuda_std_20)
   target_compile_definitions(cudmgkrnl_kernel_api_attribution_benchmark PRIVATE
-    CUDMGKRNL_DIAGNOSTIC_CMAKE_VERSION="${CMAKE_VERSION}")
+    CUDMGKRNL_DIAGNOSTIC_CMAKE_VERSION="${CMAKE_VERSION}"
+    CUDMGKRNL_DIAGNOSTIC_BUILD_TYPE="$<CONFIG>")
   set_target_properties(cudmgkrnl_kernel_api_attribution_benchmark PROPERTIES
     CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
     CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
@@ -164,6 +167,15 @@ if(BUILD_TESTING)
   target_include_directories(cudmgkrnl_runtime_host_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(cudmgkrnl_runtime_host_tests PRIVATE cudmgkrnl_runtime)
   target_compile_features(cudmgkrnl_runtime_host_tests PRIVATE cxx_std_20)
+
+  add_executable(cudmgkrnl_observation_controller_tests
+    tests/host/observation_controller_tests.cpp)
+  target_include_directories(cudmgkrnl_observation_controller_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime)
+  target_compile_features(cudmgkrnl_observation_controller_tests PRIVATE cxx_std_20)
+  target_compile_definitions(cudmgkrnl_observation_controller_tests PRIVATE CUDMGKRNL_DIAGNOSTICS=1)
+  add_test(NAME cudmgkrnl_observation_controller
+    COMMAND cudmgkrnl_observation_controller_tests)
 
   add_executable(cudmgkrnl_runtime_gpu_tests
     tests/gpu/runtime_gpu_tests.cpp
@@ -417,15 +429,19 @@ if(BUILD_TESTING AND CUDMGKRNL_BUILD_DIAGNOSTICS)
   add_test(NAME cudmgkrnl_kernel_api_diagnostic_ring_reuse
     COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body minimal --n 1 --depth 64
       --iterations 1100 --warmup 0 --repetitions 1 --diagnostics on)
+  add_test(NAME cudmgkrnl_kernel_api_diagnostic_predictive_ring_reuse
+    COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body minimal --n 1 --depth 64
+      --iterations 1100 --warmup 0 --repetitions 1 --wait predictive --diagnostics off)
   add_test(NAME cudmgkrnl_kernel_api_diagnostic_disabled
     COMMAND ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body arithmetic --n 127 --depth 8
-      --iterations 32 --warmup 4 --repetitions 2 --diagnostics off)
+      --iterations 32 --warmup 4 --repetitions 2 --wait disabled --diagnostics off)
   add_test(NAME cudmgkrnl_kernel_api_sync_probe
     COMMAND cudmgkrnl_kernel_api_sync_probe --barriers 100 --repetitions 5)
   set_tests_properties(
     cudmgkrnl_kernel_api_diagnostic_correctness
     cudmgkrnl_kernel_api_diagnostic_multicta
     cudmgkrnl_kernel_api_diagnostic_ring_reuse
+    cudmgkrnl_kernel_api_diagnostic_predictive_ring_reuse
     cudmgkrnl_kernel_api_diagnostic_disabled
     cudmgkrnl_kernel_api_sync_probe PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
@@ -435,7 +451,7 @@ if(BUILD_TESTING AND CUDMGKRNL_BUILD_DIAGNOSTICS)
       add_test(NAME cudmgkrnl_kernel_api_diagnostic_${CUDMGKRNL_SANITIZER}
         COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
           --error-exitcode 99 ${CUDMGKRNL_DIAGNOSTIC_BENCH} --body multi8 --n 4096
-          --ctas 4 --depth 8 --iterations 20 --warmup 3 --repetitions 1 --diagnostics on)
+          --ctas 4 --depth 8 --iterations 20 --warmup 3 --repetitions 1 --wait predictive --diagnostics on)
       set_tests_properties(cudmgkrnl_kernel_api_diagnostic_${CUDMGKRNL_SANITIZER} PROPERTIES
         RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
         TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})

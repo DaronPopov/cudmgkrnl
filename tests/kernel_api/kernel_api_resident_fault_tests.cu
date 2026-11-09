@@ -32,6 +32,7 @@ void test_resident_kernel_recovery() {
   constexpr std::size_t count = 65537;
   Runtime runtime({0, {}, 8, 2});
   runtime.start();
+  use_predictive_observation(runtime);
   std::vector<float> input(count), observed(count);
   for (std::size_t i = 0; i < count; ++i)
     input[i] = static_cast<float>(static_cast<int>(i % 31) - 15) * 0.125F;

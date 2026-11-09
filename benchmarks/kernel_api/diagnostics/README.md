@@ -21,7 +21,17 @@ build/pass09-diagnostic-release/cudmgkrnl_kernel_api_attribution_benchmark \
   --output resident-off.json
 ```
 
-Supported bodies are `minimal`, `arithmetic`, `memory`, and `multi8`; modes are `ordinary` and `resident`; wait policies are `fixed` and `adaptive`. `--help` lists the complete CLI. JSON uses schema `cudmgkrnl.kernel_api.diagnostic.v1`, records environment metadata and correctness status, and distinguishes host timings from device `%globaltimer` samples. The device ring retains at most 1,024 newest command records and reports overwritten record count. Diagnostic-on performance is perturbed and must not be treated as production timing.
+Supported bodies are `minimal`, `arithmetic`, `memory`, and `multi8`; modes are `ordinary` and `resident`; wait policies are `fixed`, `adaptive`, `predictive`, and `disabled`. `disabled` is the deterministic 10 us prediction-off control through the same observation seam. Predictor and policy CPU measurements use `--diagnostics off`; `--diagnostics on` still enables per-command device records and materially perturbs some workloads. JSON uses schema `cudmgkrnl.kernel_api.predictive.v1`, includes host completion/CPU/poll metrics and suppresses p99 below 500 samples. `CLOCK_THREAD_CPUTIME_ID` accounting is Linux-specific.
+
+Run the PASS 11 four-policy workload/depth/CTA, idle-gap, sustained and contention matrix from the repository root:
+
+```sh
+python3 benchmarks/kernel_api/diagnostics/run_pass11_matrix.py
+```
+
+The default output directory is `docs/kernel-api/diagnostics/results/pass11/`. The script runs one benchmark process at a time. See [PASS 11 results](../../../docs/kernel-api/pass11-results.md) for actual values, CPU-versus-latency interpretation and limitations. A predictor hit or miss is only an observation outcome; acquired `completed` state remains the only completion authority.
+
+The device diagnostic ring retains at most 1,024 newest command records and reports overwritten record count. Diagnostic-on device timing is perturbed and must not be treated as production performance.
 
 The synchronization probe compares equal-count CTA and cooperative grid barriers:
 

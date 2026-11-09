@@ -5,6 +5,9 @@
 #include "execution/epoch_history.hpp"
 #include "execution/submission_records.hpp"
 #include "memory/device_allocation.hpp"
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+#include "observation_controller.hpp"
+#endif
 #ifdef CUDMGKRNL_DIAGNOSTICS
 #include "diagnostic_hooks.hpp"
 #endif
@@ -46,6 +49,9 @@ namespace testing = detail::testing;
 #endif
 namespace {
 std::atomic<std::uint64_t> next_runtime_id{1};
+#ifdef CUDMGKRNL_DIAGNOSTICS
+std::atomic<std::uint64_t> diagnostic_mutex_contentions{0};
+#endif
 constexpr std::size_t kMaxSubmissionCapacity = 1024;
 constexpr std::size_t kEpochHistoryCapacity = 64;
 constexpr std::size_t kMaxAddElements = static_cast<std::size_t>(0x7fffffffU) * 128U;
@@ -68,6 +74,11 @@ std::unique_lock<std::mutex> lock_runtime_mutex(std::mutex& mutex) {
 #ifdef CUDMGKRNL_TESTING
   if (mutex.try_lock()) return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
   testing::note_mutex_contention();
+  mutex.lock();
+  return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
+#elif defined(CUDMGKRNL_DIAGNOSTICS)
+  if (mutex.try_lock()) return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
+  diagnostic_mutex_contentions.fetch_add(1, std::memory_order_relaxed);
   mutex.lock();
   return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
 #else
@@ -267,6 +278,10 @@ struct Runtime::Impl {
   std::uint64_t host_wait_poll_iterations = 0;
   std::uint64_t host_wait_requested_sleep_ns = 0;
   std::uint64_t host_wait_observed_sleep_ns = 0;
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+  detail::ObservationPolicy observation_policy = detail::ObservationPolicy::Fixed;
+  detail::ObservationController observation_controller;
+#endif
 
   void set_epoch_state(EpochState state) {
     if (auto* epoch = epochs.current()) epoch->state = state;
@@ -1234,7 +1249,11 @@ void Runtime::register_kernel_impl(const void* registration_key,
 }
 
 SubmissionState Runtime::status(SubmissionHandle handle) const {
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  auto lock = lock_runtime_mutex(impl_->mutex);
+#else
   std::lock_guard lock(impl_->mutex);
+#endif
   const_cast<Impl*>(impl_)->observe_persistent();
   if (!handle.valid()) throw std::invalid_argument("Invalid submission handle");
   if (handle.owner_ != impl_->identity) throw std::invalid_argument("Submission belongs to another runtime");
@@ -1264,7 +1283,16 @@ void Runtime::wait(SubmissionHandle handle) {
     throw std::runtime_error("Injected stream query failure during wait; completion unconfirmed");
   }
 #endif
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+  const auto wait_start = detail::ObservationController::Clock::now();
+#endif
   impl_->observe_persistent();
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+  if (requested.persistent)
+    impl_->observation_controller.observed(
+        impl_->observation_policy, detail::ObservationController::Clock::now() - wait_start,
+        requested.status == SubmissionState::Completed);
+#endif
   if (requested.status == SubmissionState::Completed) return;
   if (requested.status == SubmissionState::Cancelled)
     throw std::logic_error("Submission was cancelled during shutdown");
@@ -1279,6 +1307,11 @@ void Runtime::wait(SubmissionHandle handle) {
     std::uint32_t adaptive_sleep_us = 1;
     while (requested.status == SubmissionState::Executing) {
       impl_->observe_persistent();
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+      const auto now = detail::ObservationController::Clock::now();
+      impl_->observation_controller.observed(impl_->observation_policy, now - wait_start,
+                                              requested.status == SubmissionState::Completed);
+#endif
       if (requested.status != SubmissionState::Executing) break;
       const auto query = cudaStreamQuery(impl_->stream);
       if (query != cudaSuccess && query != cudaErrorNotReady) {
@@ -1288,12 +1321,24 @@ void Runtime::wait(SubmissionHandle handle) {
       if (std::chrono::steady_clock::now() >= deadline)
         throw std::runtime_error("Timed out waiting for persistent command completion; resources remain pinned");
       ++impl_->host_wait_poll_iterations;
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+      auto policy = impl_->observation_policy;
+      if (policy == detail::ObservationPolicy::Fixed &&
+          impl_->config.persistent_wait_policy == RuntimeConfig::WaitPolicy::Adaptive)
+        policy = detail::ObservationPolicy::Adaptive;
+      const auto delay = impl_->observation_controller.next_delay(
+          policy, now - wait_start, adaptive_polls, adaptive_sleep_us);
+      if (policy == detail::ObservationPolicy::Adaptive && adaptive_polls++ >= 64)
+        adaptive_sleep_us = std::min<std::uint32_t>(adaptive_sleep_us * 2, 50);
+      if (delay.count() == 0) continue;
+#else
       std::chrono::microseconds delay{50};
       if (impl_->config.persistent_wait_policy == RuntimeConfig::WaitPolicy::Adaptive) {
         if (adaptive_polls++ < 64) continue;
         delay = std::chrono::microseconds(adaptive_sleep_us);
         adaptive_sleep_us = std::min<std::uint32_t>(adaptive_sleep_us * 2, 50);
       }
+#endif
       const auto requested_sleep = std::chrono::steady_clock::now();
       std::this_thread::sleep_for(delay);
       const auto observed_sleep = std::chrono::steady_clock::now() - requested_sleep;
@@ -1329,6 +1374,9 @@ EpochHandle Runtime::begin_epoch() {
   if (!impl_->queue.empty())
     throw std::logic_error("Epoch creation requires all submissions to be settled");
   const auto generation = impl_->epochs.reserve_starting().generation;
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+  impl_->observation_controller.reset();
+#endif
 #ifdef CUDMGKRNL_TESTING
   impl_->retired_test_observation_valid = false;
   testing::checkpoint(testing::Point::BeginReserved);
@@ -1607,6 +1655,14 @@ void launch_runtime_buffer_probe(Runtime& runtime, BufferHandle input, BufferHan
   check_cuda("Runtime probe kernel launch", cudaGetLastError());
 }
 namespace testing {
+void use_predictive_observation(Runtime& runtime) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (runtime.impl_->host_ring)
+    throw std::logic_error("Test observation policy must be selected before epoch activation");
+  runtime.impl_->observation_policy = ObservationPolicy::Predictive;
+  runtime.impl_->observation_controller.reset();
+}
+
 void hold_kernel_exit(Runtime& runtime) {
   auto* ring = runtime.impl_->host_ring;
   if (!ring) throw std::logic_error("Test exit hold requires an active dispatcher");
@@ -1768,6 +1824,37 @@ void enable(Runtime& runtime, bool enabled) {
   if (runtime.impl_->host_ring)
     throw std::logic_error("Diagnostic mode must be selected before epoch activation");
   runtime.impl_->diagnostics_enabled = enabled;
+}
+
+void set_wait_policy(Runtime& runtime, WaitPolicy policy) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (!runtime.impl_->admitted || runtime.impl_->host_ring)
+    throw std::logic_error("Diagnostic wait policy must be selected before epoch activation");
+  switch (policy) {
+    case WaitPolicy::Fixed: runtime.impl_->observation_policy = ObservationPolicy::Fixed; break;
+    case WaitPolicy::Adaptive: runtime.impl_->observation_policy = ObservationPolicy::Adaptive; break;
+    case WaitPolicy::Predictive: runtime.impl_->observation_policy = ObservationPolicy::Predictive; break;
+    case WaitPolicy::DisabledControl:
+      runtime.impl_->observation_policy = ObservationPolicy::DisabledControl;
+      break;
+  }
+  runtime.impl_->observation_controller.reset();
+}
+
+void reset_wait_predictor(Runtime& runtime) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (!runtime.impl_->queue.empty())
+    throw std::logic_error("Diagnostic predictor reset requires settled submissions");
+  runtime.impl_->observation_controller.reset();
+  diagnostic_mutex_contentions.store(0, std::memory_order_relaxed);
+}
+
+WaitMetrics wait_metrics(Runtime& runtime) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  const auto stats = runtime.impl_->observation_controller.stats();
+  return {stats.observations, stats.hits, stats.misses, stats.predictor_updates,
+          stats.fallback_observations, stats.table_hits, stats.table_misses,
+          diagnostic_mutex_contentions.load(std::memory_order_relaxed)};
 }
 
 std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity) {

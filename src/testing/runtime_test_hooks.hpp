@@ -97,6 +97,7 @@ class Gate {
 };
 
 void arm(Fault fault);
+void use_predictive_observation(Runtime& runtime);
 void set_gate(Point point, Gate* gate);
 bool consume(Fault fault);
 void checkpoint(Point point);
