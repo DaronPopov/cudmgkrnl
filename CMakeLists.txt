@@ -69,6 +69,9 @@ set_target_properties(cudmgkrnl_runtime PROPERTIES
   POSITION_INDEPENDENT_CODE ON)
 
 if(CUDMGKRNL_BUILD_DIAGNOSTICS)
+  add_executable(cudmgkrnl_kernel_api_host_sleep_probe
+    benchmarks/kernel_api/diagnostics/host_sleep_probe.cpp)
+  target_compile_features(cudmgkrnl_kernel_api_host_sleep_probe PRIVATE cxx_std_20)
   add_library(cudmgkrnl_runtime_diagnostic STATIC ${CUDMGKRNL_RUNTIME_SOURCES})
   target_include_directories(cudmgkrnl_runtime_diagnostic PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

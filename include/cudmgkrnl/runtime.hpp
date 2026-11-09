@@ -22,11 +22,15 @@ namespace detail {
 namespace diagnostics {
 struct Record;
 struct WaitMetrics;
+struct WaitTraceRecord;
 enum class WaitPolicy : std::uint8_t;
 void enable(Runtime& runtime, bool enabled);
 void set_wait_policy(Runtime& runtime, WaitPolicy policy);
 void reset_wait_predictor(Runtime& runtime);
 WaitMetrics wait_metrics(Runtime& runtime);
+void enable_wait_trace(Runtime& runtime, bool enabled);
+std::size_t snapshot_wait_trace(Runtime& runtime, WaitTraceRecord* destination,
+                                std::size_t capacity);
 std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity);
 }
 #endif
@@ -243,6 +247,9 @@ class Runtime {
   friend void detail::diagnostics::set_wait_policy(Runtime&, detail::diagnostics::WaitPolicy);
   friend void detail::diagnostics::reset_wait_predictor(Runtime&);
   friend detail::diagnostics::WaitMetrics detail::diagnostics::wait_metrics(Runtime&);
+  friend void detail::diagnostics::enable_wait_trace(Runtime&, bool);
+  friend std::size_t detail::diagnostics::snapshot_wait_trace(
+      Runtime&, detail::diagnostics::WaitTraceRecord*, std::size_t);
   friend std::size_t detail::diagnostics::snapshot(Runtime&, detail::diagnostics::Record*,
                                                    std::size_t);
 #endif

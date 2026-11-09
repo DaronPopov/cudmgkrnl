@@ -51,6 +51,20 @@ namespace {
 std::atomic<std::uint64_t> next_runtime_id{1};
 #ifdef CUDMGKRNL_DIAGNOSTICS
 std::atomic<std::uint64_t> diagnostic_mutex_contentions{0};
+std::atomic<std::uint64_t> diagnostic_mutex_acquire_wait_ns{0};
+std::atomic<std::uint64_t> diagnostic_mutex_hold_ns{0};
+std::atomic<std::uint64_t> diagnostic_mutex_calls{0};
+std::atomic<std::uint64_t> diagnostic_mutex_hold_calls{0};
+thread_local std::uint64_t diagnostic_next_wait_age_ns = 0;
+struct DiagnosticMutexHoldTimer {
+  std::chrono::steady_clock::time_point acquired = std::chrono::steady_clock::now();
+  ~DiagnosticMutexHoldTimer() {
+    diagnostic_mutex_hold_ns.fetch_add(static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - acquired).count()), std::memory_order_relaxed);
+    diagnostic_mutex_hold_calls.fetch_add(1, std::memory_order_relaxed);
+  }
+};
 #endif
 constexpr std::size_t kMaxSubmissionCapacity = 1024;
 constexpr std::size_t kEpochHistoryCapacity = 64;
@@ -77,9 +91,16 @@ std::unique_lock<std::mutex> lock_runtime_mutex(std::mutex& mutex) {
   mutex.lock();
   return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
 #elif defined(CUDMGKRNL_DIAGNOSTICS)
-  if (mutex.try_lock()) return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
-  diagnostic_mutex_contentions.fetch_add(1, std::memory_order_relaxed);
-  mutex.lock();
+  const auto started = std::chrono::steady_clock::now();
+  const bool acquired = mutex.try_lock();
+  if (!acquired) {
+    diagnostic_mutex_contentions.fetch_add(1, std::memory_order_relaxed);
+    mutex.lock();
+  }
+  diagnostic_mutex_acquire_wait_ns.fetch_add(static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now() - started).count()), std::memory_order_relaxed);
+  diagnostic_mutex_calls.fetch_add(1, std::memory_order_relaxed);
   return std::unique_lock<std::mutex>(mutex, std::adopt_lock);
 #else
   return std::unique_lock<std::mutex>(mutex);
@@ -266,6 +287,11 @@ struct Runtime::Impl {
   detail::PersistentCommandRing* device_ring = nullptr;
 #ifdef CUDMGKRNL_DIAGNOSTICS
   bool diagnostics_enabled = false;
+  bool wait_trace_enabled = false;
+  std::array<detail::diagnostics::WaitTraceRecord, 8192> wait_trace{};
+  std::size_t wait_trace_count = 0;
+  std::uint64_t wait_trace_dropped = 0;
+  std::uint64_t wait_trace_sequence = 0;
 #endif
 #ifdef CUDMGKRNL_TESTING
   detail::testing::CommandObservation retired_test_observation{};
@@ -1251,6 +1277,7 @@ void Runtime::register_kernel_impl(const void* registration_key,
 SubmissionState Runtime::status(SubmissionHandle handle) const {
 #ifdef CUDMGKRNL_DIAGNOSTICS
   auto lock = lock_runtime_mutex(impl_->mutex);
+  DiagnosticMutexHoldTimer mutex_hold_timer;
 #else
   std::lock_guard lock(impl_->mutex);
 #endif
@@ -1264,7 +1291,14 @@ SubmissionState Runtime::status(SubmissionHandle handle) const {
 }
 
 void Runtime::wait(SubmissionHandle handle) {
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const auto wait_call_entry = detail::ObservationController::Clock::now();
+#endif
   auto lock = lock_runtime_mutex(impl_->mutex);
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  DiagnosticMutexHoldTimer mutex_hold_timer;
+  const auto lock_acquired = detail::ObservationController::Clock::now();
+#endif
 #ifdef CUDMGKRNL_TESTING
   testing::checkpoint(testing::Point::WaitLocked);
 #endif
@@ -1286,14 +1320,92 @@ void Runtime::wait(SubmissionHandle handle) {
 #if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
   const auto wait_start = detail::ObservationController::Clock::now();
 #endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const auto submission_to_wait_ns = diagnostic_next_wait_age_ns;
+  diagnostic_next_wait_age_ns = 0;
+  const auto append_observation_trace = [&](std::size_t bucket, std::uint8_t before,
+                                             std::uint8_t after, bool visible,
+                                             std::chrono::steady_clock::time_point observed_at) {
+    if (!impl_->wait_trace_enabled) return std::numeric_limits<std::size_t>::max();
+    if (impl_->wait_trace_count == impl_->wait_trace.size()) {
+      ++impl_->wait_trace_dropped;
+      return std::numeric_limits<std::size_t>::max();
+    }
+    const auto index = impl_->wait_trace_count++;
+    auto& entry = impl_->wait_trace[index];
+    entry = {};
+    entry.wait_sequence = ++impl_->wait_trace_sequence;
+    entry.epoch_generation = requested.epoch_generation;
+    entry.record_generation = requested.generation;
+    entry.submission_to_wait_ns = submission_to_wait_ns;
+    entry.elapsed_wait_ns = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(observed_at - wait_call_entry).count());
+    entry.predictor_elapsed_ns = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(observed_at - wait_start).count());
+    entry.ticket = requested.persistent_ticket;
+    entry.bucket = static_cast<std::uint8_t>(bucket);
+    entry.counter_before = before;
+    entry.counter_after = after;
+    entry.completion_visible = visible;
+    entry.cold_start = impl_->observation_controller.stats().predictor_updates <= 1;
+    return index;
+  };
+  auto previous_observation_end = std::chrono::steady_clock::time_point{};
+  auto previous_sleep_end = std::chrono::steady_clock::time_point{};
+  auto last_trace_index = std::numeric_limits<std::size_t>::max();
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const auto first_observation_start = impl_->wait_trace_enabled
+      ? detail::ObservationController::Clock::now()
+      : detail::ObservationController::Clock::time_point{};
+  const auto first_counters_before = impl_->wait_trace_enabled
+      ? impl_->observation_controller.counters() : std::array<std::uint8_t, 4>{};
+#endif
   impl_->observe_persistent();
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
+  const auto first_observation_end = detail::ObservationController::Clock::now();
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const auto first_bucket = detail::ObservationController::bucket(first_observation_end-wait_start);
+  const auto first_counter_before = first_counters_before[first_bucket];
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const auto first_update_start = impl_->wait_trace_enabled
+      ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
+#endif
 #if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
   if (requested.persistent)
     impl_->observation_controller.observed(
-        impl_->observation_policy, detail::ObservationController::Clock::now() - wait_start,
+        impl_->observation_policy, first_observation_end - wait_start,
         requested.status == SubmissionState::Completed);
 #endif
-  if (requested.status == SubmissionState::Completed) return;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  const auto first_update_end = impl_->wait_trace_enabled
+      ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+  if (requested.persistent) {
+    const auto first_counter_after = impl_->observation_controller.counter(first_bucket);
+    last_trace_index = append_observation_trace(first_bucket, first_counter_before,
+        first_counter_after, requested.status == SubmissionState::Completed,
+        first_observation_start);
+    if (last_trace_index != std::numeric_limits<std::size_t>::max()) {
+      impl_->wait_trace[last_trace_index].inter_observation_ns = 0;
+      impl_->wait_trace[last_trace_index].predictor_decision_ns = static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(first_update_end-first_update_start).count());
+    }
+    previous_observation_end = first_observation_end;
+  }
+#endif
+  if (requested.status == SubmissionState::Completed) {
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (last_trace_index != std::numeric_limits<std::size_t>::max())
+      impl_->wait_trace[last_trace_index].completion_to_return_ns = static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(
+              detail::ObservationController::Clock::now() - first_observation_end).count());
+#endif
+    return;
+  }
   if (requested.status == SubmissionState::Cancelled)
     throw std::logic_error("Submission was cancelled during shutdown");
   if (!requested.references_held && requested.status == SubmissionState::Failed)
@@ -1306,11 +1418,56 @@ void Runtime::wait(SubmissionHandle handle) {
     std::uint32_t adaptive_polls = 0;
     std::uint32_t adaptive_sleep_us = 1;
     while (requested.status == SubmissionState::Executing) {
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      const auto observation_start = impl_->wait_trace_enabled
+          ? detail::ObservationController::Clock::now()
+          : detail::ObservationController::Clock::time_point{};
+      const auto observation_counters_before = impl_->wait_trace_enabled
+          ? impl_->observation_controller.counters() : std::array<std::uint8_t, 4>{};
+#endif
       impl_->observe_persistent();
 #if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
       const auto now = detail::ObservationController::Clock::now();
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      const auto observation_bucket = detail::ObservationController::bucket(now-wait_start);
+      const auto observation_counter_before = observation_counters_before[observation_bucket];
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      const auto update_start = impl_->wait_trace_enabled
+          ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
+#endif
+#if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
       impl_->observation_controller.observed(impl_->observation_policy, now - wait_start,
                                               requested.status == SubmissionState::Completed);
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      const auto update_end = impl_->wait_trace_enabled
+          ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      auto observation_trace_index = std::numeric_limits<std::size_t>::max();
+      if (requested.persistent) {
+        const auto counter_after = impl_->observation_controller.counter(observation_bucket);
+        observation_trace_index = append_observation_trace(
+            observation_bucket, observation_counter_before, counter_after,
+            requested.status == SubmissionState::Completed, observation_start);
+        if (observation_trace_index != std::numeric_limits<std::size_t>::max()) {
+          auto& trace = impl_->wait_trace[observation_trace_index];
+          trace.predictor_decision_ns = static_cast<std::uint64_t>(
+              std::chrono::duration_cast<std::chrono::nanoseconds>(update_end-update_start).count());
+          if (previous_observation_end != std::chrono::steady_clock::time_point{})
+            trace.inter_observation_ns = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    observation_start - previous_observation_end).count());
+          if (previous_sleep_end != std::chrono::steady_clock::time_point{})
+            trace.wake_to_observation_ns = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    observation_start - previous_sleep_end).count());
+        }
+        last_trace_index = observation_trace_index;
+      }
+      previous_observation_end = now;
 #endif
       if (requested.status != SubmissionState::Executing) break;
       const auto query = cudaStreamQuery(impl_->stream);
@@ -1326,8 +1483,30 @@ void Runtime::wait(SubmissionHandle handle) {
       if (policy == detail::ObservationPolicy::Fixed &&
           impl_->config.persistent_wait_policy == RuntimeConfig::WaitPolicy::Adaptive)
         policy = detail::ObservationPolicy::Adaptive;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      const auto predictor_work_start = impl_->wait_trace_enabled
+          ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
+#endif
       const auto delay = impl_->observation_controller.next_delay(
           policy, now - wait_start, adaptive_polls, adaptive_sleep_us);
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      const auto predictor_work_end = impl_->wait_trace_enabled
+          ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      if (policy == detail::ObservationPolicy::Predictive &&
+          observation_trace_index != std::numeric_limits<std::size_t>::max()) {
+        auto& trace = impl_->wait_trace[observation_trace_index];
+        trace.recommended_delay_us = static_cast<std::uint32_t>(delay.count());
+        trace.decision_made = true;
+        trace.counter_after = impl_->observation_controller.counter(observation_bucket);
+        trace.cold_start = impl_->observation_controller.stats().predictor_updates <= 2;
+        trace.fallback = trace.counter_after == 0;
+        trace.predictor_decision_ns += static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                predictor_work_end - predictor_work_start).count());
+      }
+#endif
       if (policy == detail::ObservationPolicy::Adaptive && adaptive_polls++ >= 64)
         adaptive_sleep_us = std::min<std::uint32_t>(adaptive_sleep_us * 2, 50);
       if (delay.count() == 0) continue;
@@ -1342,12 +1521,31 @@ void Runtime::wait(SubmissionHandle handle) {
       const auto requested_sleep = std::chrono::steady_clock::now();
       std::this_thread::sleep_for(delay);
       const auto observed_sleep = std::chrono::steady_clock::now() - requested_sleep;
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      if (observation_trace_index != std::numeric_limits<std::size_t>::max()) {
+        auto& trace = impl_->wait_trace[observation_trace_index];
+        trace.requested_sleep_ns = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(delay).count());
+        trace.actual_sleep_ns = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(observed_sleep).count());
+      }
+#endif
+#ifdef CUDMGKRNL_DIAGNOSTICS
+      previous_sleep_end = std::chrono::steady_clock::now();
+#endif
       impl_->host_wait_requested_sleep_ns += static_cast<std::uint64_t>(
           std::chrono::duration_cast<std::chrono::nanoseconds>(delay).count());
       impl_->host_wait_observed_sleep_ns += static_cast<std::uint64_t>(
           std::chrono::duration_cast<std::chrono::nanoseconds>(observed_sleep).count());
     }
     if (requested.status == SubmissionState::Failed) throw std::runtime_error(requested.error);
+#ifdef CUDMGKRNL_DIAGNOSTICS
+    if (last_trace_index != std::numeric_limits<std::size_t>::max() &&
+        impl_->wait_trace[last_trace_index].completion_visible)
+      impl_->wait_trace[last_trace_index].completion_to_return_ns = static_cast<std::uint64_t>(
+          std::chrono::duration_cast<std::chrono::nanoseconds>(
+              detail::ObservationController::Clock::now() - previous_observation_end).count());
+#endif
     return;
   }
 
@@ -1847,6 +2045,10 @@ void reset_wait_predictor(Runtime& runtime) {
     throw std::logic_error("Diagnostic predictor reset requires settled submissions");
   runtime.impl_->observation_controller.reset();
   diagnostic_mutex_contentions.store(0, std::memory_order_relaxed);
+  diagnostic_mutex_acquire_wait_ns.store(0, std::memory_order_relaxed);
+  diagnostic_mutex_hold_ns.store(0, std::memory_order_relaxed);
+  diagnostic_mutex_calls.store(0, std::memory_order_relaxed);
+  diagnostic_mutex_hold_calls.store(0, std::memory_order_relaxed);
 }
 
 WaitMetrics wait_metrics(Runtime& runtime) {
@@ -1854,7 +2056,35 @@ WaitMetrics wait_metrics(Runtime& runtime) {
   const auto stats = runtime.impl_->observation_controller.stats();
   return {stats.observations, stats.hits, stats.misses, stats.predictor_updates,
           stats.fallback_observations, stats.table_hits, stats.table_misses,
-          diagnostic_mutex_contentions.load(std::memory_order_relaxed)};
+          diagnostic_mutex_contentions.load(std::memory_order_relaxed),
+          diagnostic_mutex_acquire_wait_ns.load(std::memory_order_relaxed),
+          diagnostic_mutex_hold_ns.load(std::memory_order_relaxed),
+          diagnostic_mutex_calls.load(std::memory_order_relaxed),
+          diagnostic_mutex_hold_calls.load(std::memory_order_relaxed),
+          runtime.impl_->wait_trace_count, runtime.impl_->wait_trace_dropped};
+}
+
+void enable_wait_trace(Runtime& runtime, bool enabled) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  if (!runtime.impl_->queue.empty())
+    throw std::logic_error("Wait trace configuration requires settled submissions");
+  runtime.impl_->wait_trace_count = 0;
+  runtime.impl_->wait_trace_dropped = 0;
+  runtime.impl_->wait_trace_sequence = 0;
+  runtime.impl_->wait_trace_enabled = enabled;
+}
+
+std::size_t snapshot_wait_trace(Runtime& runtime, WaitTraceRecord* destination,
+                                std::size_t capacity) {
+  std::lock_guard lock(runtime.impl_->mutex);
+  const auto count = std::min(capacity, runtime.impl_->wait_trace_count);
+  if (count && !destination) throw std::invalid_argument("Wait trace destination is null");
+  std::copy_n(runtime.impl_->wait_trace.begin(), count, destination);
+  return count;
+}
+
+void set_next_wait_submission_age(std::uint64_t age_ns) noexcept {
+  diagnostic_next_wait_age_ns = age_ns;
 }
 
 std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity) {

@@ -1,0 +1,430 @@
+{
+  "host_only_cpu_idle": {
+    "1": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 52.99,
+      "observed_median_spread_us": [
+        52.967,
+        53.015
+      ],
+      "observed_p95_us_across_reps": 53.18,
+      "observed_p99_us_across_reps": 53.633,
+      "overshoot_median_us_across_reps": 51.99,
+      "overshoot_p95_us_across_reps": 52.18,
+      "overshoot_p99_us_across_reps": 52.633,
+      "thread_cpu_ns_per_sleep_median": 1523.92
+    },
+    "2": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 54.015,
+      "observed_median_spread_us": [
+        53.978,
+        54.097
+      ],
+      "observed_p95_us_across_reps": 55.098,
+      "observed_p99_us_across_reps": 56.551,
+      "overshoot_median_us_across_reps": 52.015,
+      "overshoot_p95_us_across_reps": 53.098,
+      "overshoot_p99_us_across_reps": 54.551,
+      "thread_cpu_ns_per_sleep_median": 1616.085
+    },
+    "4": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 55.983,
+      "observed_median_spread_us": [
+        55.983,
+        55.999
+      ],
+      "observed_p95_us_across_reps": 56.276,
+      "observed_p99_us_across_reps": 56.997,
+      "overshoot_median_us_across_reps": 51.983,
+      "overshoot_p95_us_across_reps": 52.276,
+      "overshoot_p99_us_across_reps": 52.997,
+      "thread_cpu_ns_per_sleep_median": 1505.93
+    },
+    "8": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 60.005,
+      "observed_median_spread_us": [
+        59.972,
+        60.02
+      ],
+      "observed_p95_us_across_reps": 60.975,
+      "observed_p99_us_across_reps": 62.296,
+      "overshoot_median_us_across_reps": 52.005,
+      "overshoot_p95_us_across_reps": 52.975,
+      "overshoot_p99_us_across_reps": 54.296,
+      "thread_cpu_ns_per_sleep_median": 1596.56
+    },
+    "10": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 61.984,
+      "observed_median_spread_us": [
+        61.983,
+        61.985
+      ],
+      "observed_p95_us_across_reps": 62.22,
+      "observed_p99_us_across_reps": 64.724,
+      "overshoot_median_us_across_reps": 51.984,
+      "overshoot_p95_us_across_reps": 52.22,
+      "overshoot_p99_us_across_reps": 54.724,
+      "thread_cpu_ns_per_sleep_median": 1504.835
+    },
+    "25": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 76.97,
+      "observed_median_spread_us": [
+        76.943,
+        76.998
+      ],
+      "observed_p95_us_across_reps": 77.257,
+      "observed_p99_us_across_reps": 79.112,
+      "overshoot_median_us_across_reps": 51.97,
+      "overshoot_p95_us_across_reps": 52.257,
+      "overshoot_p99_us_across_reps": 54.112,
+      "thread_cpu_ns_per_sleep_median": 1439.085
+    },
+    "50": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 101.972,
+      "observed_median_spread_us": [
+        101.961,
+        101.973
+      ],
+      "observed_p95_us_across_reps": 102.516,
+      "observed_p99_us_across_reps": 105.317,
+      "overshoot_median_us_across_reps": 51.972,
+      "overshoot_p95_us_across_reps": 52.516,
+      "overshoot_p99_us_across_reps": 55.317,
+      "thread_cpu_ns_per_sleep_median": 1530.75
+    }
+  },
+  "host_only_cpu_busy": {
+    "1": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 53.07,
+      "observed_median_spread_us": [
+        53.026,
+        53.144
+      ],
+      "observed_p95_us_across_reps": 54.945,
+      "observed_p99_us_across_reps": 60.002,
+      "overshoot_median_us_across_reps": 52.07,
+      "overshoot_p95_us_across_reps": 53.945,
+      "overshoot_p99_us_across_reps": 59.002,
+      "thread_cpu_ns_per_sleep_median": 1683.78
+    },
+    "2": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 54.125,
+      "observed_median_spread_us": [
+        53.99,
+        54.178
+      ],
+      "observed_p95_us_across_reps": 54.979,
+      "observed_p99_us_across_reps": 61.859,
+      "overshoot_median_us_across_reps": 52.125,
+      "overshoot_p95_us_across_reps": 52.979,
+      "overshoot_p99_us_across_reps": 59.859,
+      "thread_cpu_ns_per_sleep_median": 1850.225
+    },
+    "4": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 56.042,
+      "observed_median_spread_us": [
+        55.982,
+        56.1
+      ],
+      "observed_p95_us_across_reps": 56.34,
+      "observed_p99_us_across_reps": 61.975,
+      "overshoot_median_us_across_reps": 52.042,
+      "overshoot_p95_us_across_reps": 52.34,
+      "overshoot_p99_us_across_reps": 57.975,
+      "thread_cpu_ns_per_sleep_median": 1557.77
+    },
+    "8": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 59.984,
+      "observed_median_spread_us": [
+        59.955,
+        60.069
+      ],
+      "observed_p95_us_across_reps": 60.283,
+      "observed_p99_us_across_reps": 62.408,
+      "overshoot_median_us_across_reps": 51.984,
+      "overshoot_p95_us_across_reps": 52.283,
+      "overshoot_p99_us_across_reps": 54.408,
+      "thread_cpu_ns_per_sleep_median": 1475.335
+    },
+    "10": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 61.981,
+      "observed_median_spread_us": [
+        61.952,
+        62.063
+      ],
+      "observed_p95_us_across_reps": 62.239,
+      "observed_p99_us_across_reps": 63.243,
+      "overshoot_median_us_across_reps": 51.981,
+      "overshoot_p95_us_across_reps": 52.239,
+      "overshoot_p99_us_across_reps": 53.243,
+      "thread_cpu_ns_per_sleep_median": 1465.55
+    },
+    "25": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 77.019,
+      "observed_median_spread_us": [
+        76.973,
+        77.036
+      ],
+      "observed_p95_us_across_reps": 77.458,
+      "observed_p99_us_across_reps": 83.706,
+      "overshoot_median_us_across_reps": 52.019,
+      "overshoot_p95_us_across_reps": 52.458,
+      "overshoot_p99_us_across_reps": 58.706,
+      "thread_cpu_ns_per_sleep_median": 1610.45
+    },
+    "50": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 101.972,
+      "observed_median_spread_us": [
+        101.942,
+        102.024
+      ],
+      "observed_p95_us_across_reps": 102.193,
+      "observed_p99_us_across_reps": 102.568,
+      "overshoot_median_us_across_reps": 51.972,
+      "overshoot_p95_us_across_reps": 52.193,
+      "overshoot_p99_us_across_reps": 52.568,
+      "thread_cpu_ns_per_sleep_median": 1445.95
+    }
+  },
+  "gpu_active_cpu_idle": {
+    "1": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 52.986,
+      "observed_median_spread_us": [
+        52.965,
+        52.992
+      ],
+      "observed_p95_us_across_reps": 53.477,
+      "observed_p99_us_across_reps": 57.468,
+      "overshoot_median_us_across_reps": 51.986,
+      "overshoot_p95_us_across_reps": 52.477,
+      "overshoot_p99_us_across_reps": 56.468,
+      "thread_cpu_ns_per_sleep_median": 1554.36
+    },
+    "2": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 53.958,
+      "observed_median_spread_us": [
+        53.941,
+        53.965
+      ],
+      "observed_p95_us_across_reps": 54.088,
+      "observed_p99_us_across_reps": 54.286,
+      "overshoot_median_us_across_reps": 51.958,
+      "overshoot_p95_us_across_reps": 52.088,
+      "overshoot_p99_us_across_reps": 52.286,
+      "thread_cpu_ns_per_sleep_median": 1394.965
+    },
+    "4": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 55.936,
+      "observed_median_spread_us": [
+        55.928,
+        55.973
+      ],
+      "observed_p95_us_across_reps": 56.085,
+      "observed_p99_us_across_reps": 56.931,
+      "overshoot_median_us_across_reps": 51.936,
+      "overshoot_p95_us_across_reps": 52.085,
+      "overshoot_p99_us_across_reps": 52.931,
+      "thread_cpu_ns_per_sleep_median": 1388.575
+    },
+    "8": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 59.989,
+      "observed_median_spread_us": [
+        59.982,
+        60.01
+      ],
+      "observed_p95_us_across_reps": 60.422,
+      "observed_p99_us_across_reps": 63.011,
+      "overshoot_median_us_across_reps": 51.989,
+      "overshoot_p95_us_across_reps": 52.422,
+      "overshoot_p99_us_across_reps": 55.011,
+      "thread_cpu_ns_per_sleep_median": 1556.395
+    },
+    "10": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 61.944,
+      "observed_median_spread_us": [
+        61.941,
+        62.012
+      ],
+      "observed_p95_us_across_reps": 62.089,
+      "observed_p99_us_across_reps": 62.719,
+      "overshoot_median_us_across_reps": 51.944,
+      "overshoot_p95_us_across_reps": 52.089,
+      "overshoot_p99_us_across_reps": 52.719,
+      "thread_cpu_ns_per_sleep_median": 1397.955
+    },
+    "25": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 76.972,
+      "observed_median_spread_us": [
+        76.94,
+        76.976
+      ],
+      "observed_p95_us_across_reps": 77.23,
+      "observed_p99_us_across_reps": 79.995,
+      "overshoot_median_us_across_reps": 51.972,
+      "overshoot_p95_us_across_reps": 52.23,
+      "overshoot_p99_us_across_reps": 54.995,
+      "thread_cpu_ns_per_sleep_median": 1477.77
+    },
+    "50": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 101.989,
+      "observed_median_spread_us": [
+        101.94,
+        102.02
+      ],
+      "observed_p95_us_across_reps": 102.287,
+      "observed_p99_us_across_reps": 102.631,
+      "overshoot_median_us_across_reps": 51.989,
+      "overshoot_p95_us_across_reps": 52.287,
+      "overshoot_p99_us_across_reps": 52.631,
+      "thread_cpu_ns_per_sleep_median": 1461.395
+    }
+  },
+  "gpu_active_cpu_busy": {
+    "1": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 53.057,
+      "observed_median_spread_us": [
+        53.05,
+        53.075
+      ],
+      "observed_p95_us_across_reps": 53.995,
+      "observed_p99_us_across_reps": 59.069,
+      "overshoot_median_us_across_reps": 52.057,
+      "overshoot_p95_us_across_reps": 52.995,
+      "overshoot_p99_us_across_reps": 58.069,
+      "thread_cpu_ns_per_sleep_median": 1731.48
+    },
+    "2": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 54.24,
+      "observed_median_spread_us": [
+        54.202,
+        54.275
+      ],
+      "observed_p95_us_across_reps": 56.608,
+      "observed_p99_us_across_reps": 68.882,
+      "overshoot_median_us_across_reps": 52.24,
+      "overshoot_p95_us_across_reps": 54.608,
+      "overshoot_p99_us_across_reps": 66.882,
+      "thread_cpu_ns_per_sleep_median": 1949.77
+    },
+    "4": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 56.073,
+      "observed_median_spread_us": [
+        56.068,
+        56.117
+      ],
+      "observed_p95_us_across_reps": 56.577,
+      "observed_p99_us_across_reps": 56.858,
+      "overshoot_median_us_across_reps": 52.073,
+      "overshoot_p95_us_across_reps": 52.577,
+      "overshoot_p99_us_across_reps": 52.858,
+      "thread_cpu_ns_per_sleep_median": 1610.455
+    },
+    "8": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 60.051,
+      "observed_median_spread_us": [
+        60.022,
+        60.065
+      ],
+      "observed_p95_us_across_reps": 61.086,
+      "observed_p99_us_across_reps": 62.31,
+      "overshoot_median_us_across_reps": 52.051,
+      "overshoot_p95_us_across_reps": 53.086,
+      "overshoot_p99_us_across_reps": 54.31,
+      "thread_cpu_ns_per_sleep_median": 1632.39
+    },
+    "10": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 62.032,
+      "observed_median_spread_us": [
+        62.03,
+        62.033
+      ],
+      "observed_p95_us_across_reps": 62.388,
+      "observed_p99_us_across_reps": 63.376,
+      "overshoot_median_us_across_reps": 52.032,
+      "overshoot_p95_us_across_reps": 52.388,
+      "overshoot_p99_us_across_reps": 53.376,
+      "thread_cpu_ns_per_sleep_median": 1508.875
+    },
+    "25": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 77.025,
+      "observed_median_spread_us": [
+        77.022,
+        77.033
+      ],
+      "observed_p95_us_across_reps": 77.398,
+      "observed_p99_us_across_reps": 77.99,
+      "overshoot_median_us_across_reps": 52.025,
+      "overshoot_p95_us_across_reps": 52.398,
+      "overshoot_p99_us_across_reps": 52.99,
+      "thread_cpu_ns_per_sleep_median": 1526.79
+    },
+    "50": {
+      "independent_processes": 3,
+      "samples_each_process": 200,
+      "observed_median_us_across_reps": 102.026,
+      "observed_median_spread_us": [
+        102.023,
+        102.086
+      ],
+      "observed_p95_us_across_reps": 102.59,
+      "observed_p99_us_across_reps": 104.572,
+      "overshoot_median_us_across_reps": 52.026,
+      "overshoot_p95_us_across_reps": 52.59,
+      "overshoot_p99_us_across_reps": 54.572,
+      "thread_cpu_ns_per_sleep_median": 1639.1
+    }
+  }
+}

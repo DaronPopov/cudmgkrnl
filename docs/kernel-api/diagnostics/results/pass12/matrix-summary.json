@@ -1,0 +1,1892 @@
+{
+  "arithmetic-d8": {
+    "adaptive": {
+      "lat": {
+        "median_process": 138.436,
+        "min_process": 138.162,
+        "max_process": 138.457
+      },
+      "p95": {
+        "median_process": 210.561,
+        "min_process": 209.756,
+        "max_process": 211.097
+      },
+      "p99": {
+        "median_process": 242.904,
+        "min_process": 232.63,
+        "max_process": 449.429
+      },
+      "cpu": {
+        "median_process": 7.312,
+        "min_process": 6.858,
+        "max_process": 7.444
+      },
+      "throughput": {
+        "median_process": 37194.7,
+        "min_process": 36263.5,
+        "max_process": 37279.7
+      },
+      "polls": {
+        "median_process": 35.548,
+        "min_process": 33.88,
+        "max_process": 36.33
+      },
+      "sleep_req": {
+        "median_process": 0.46,
+        "min_process": 0.41,
+        "max_process": 0.654
+      },
+      "sleep_obs": {
+        "median_process": 20.6524,
+        "min_process": 20.3936,
+        "max_process": 21.6623
+      },
+      "hits": {
+        "median_process": 0.0269049,
+        "min_process": 0.0263477,
+        "max_process": 0.0281722
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 18069,
+        "min_process": 17825,
+        "max_process": 19087
+      },
+      "mutex_hold_ns": {
+        "median_process": 13267953,
+        "min_process": 13058432,
+        "max_process": 13787505
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 128.188,
+        "min_process": 128.138,
+        "max_process": 128.227
+      },
+      "p95": {
+        "median_process": 229.688,
+        "min_process": 229.115,
+        "max_process": 254.079
+      },
+      "p99": {
+        "median_process": 254.285,
+        "min_process": 254.074,
+        "max_process": 355.496
+      },
+      "cpu": {
+        "median_process": 0.34,
+        "min_process": 0.337,
+        "max_process": 0.359
+      },
+      "throughput": {
+        "median_process": 35612,
+        "min_process": 35600.9,
+        "max_process": 36084.1
+      },
+      "polls": {
+        "median_process": 0.446,
+        "min_process": 0.446,
+        "max_process": 0.458
+      },
+      "sleep_req": {
+        "median_process": 4.46,
+        "min_process": 4.46,
+        "max_process": 4.58
+      },
+      "sleep_obs": {
+        "median_process": 26.8871,
+        "min_process": 26.8852,
+        "max_process": 27.6185
+      },
+      "hits": {
+        "median_process": 0.52687,
+        "min_process": 0.52356,
+        "max_process": 0.527983
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17771,
+        "min_process": 17486,
+        "max_process": 17862
+      },
+      "mutex_hold_ns": {
+        "median_process": 13592827,
+        "min_process": 13591619,
+        "max_process": 13975993
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 106.342,
+        "min_process": 105.923,
+        "max_process": 111.678
+      },
+      "p95": {
+        "median_process": 209.383,
+        "min_process": 209.209,
+        "max_process": 219.704
+      },
+      "p99": {
+        "median_process": 211.715,
+        "min_process": 211.131,
+        "max_process": 229.239
+      },
+      "cpu": {
+        "median_process": 0.311,
+        "min_process": 0.309,
+        "max_process": 0.319
+      },
+      "throughput": {
+        "median_process": 37982.5,
+        "min_process": 36835.4,
+        "max_process": 38015
+      },
+      "polls": {
+        "median_process": 0.252,
+        "min_process": 0.25,
+        "max_process": 0.254
+      },
+      "sleep_req": {
+        "median_process": 12.6,
+        "min_process": 12.5,
+        "max_process": 12.7
+      },
+      "sleep_obs": {
+        "median_process": 25.6442,
+        "min_process": 25.4516,
+        "max_process": 25.9819
+      },
+      "hits": {
+        "median_process": 0.664011,
+        "min_process": 0.66313,
+        "max_process": 0.666667
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17852,
+        "min_process": 17583,
+        "max_process": 19888
+      },
+      "mutex_hold_ns": {
+        "median_process": 12918556,
+        "min_process": 12823021,
+        "max_process": 13117188
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 124.136,
+        "min_process": 124.124,
+        "max_process": 124.16
+      },
+      "p95": {
+        "median_process": 246.125,
+        "min_process": 245.996,
+        "max_process": 246.126
+      },
+      "p99": {
+        "median_process": 247.496,
+        "min_process": 246.521,
+        "max_process": 247.676
+      },
+      "cpu": {
+        "median_process": 0.429,
+        "min_process": 0.371,
+        "max_process": 0.463
+      },
+      "throughput": {
+        "median_process": 32753.4,
+        "min_process": 32747,
+        "max_process": 33335.8
+      },
+      "polls": {
+        "median_process": 0.502,
+        "min_process": 0.5,
+        "max_process": 0.508
+      },
+      "sleep_req": {
+        "median_process": 4,
+        "min_process": 3.944,
+        "max_process": 4.042
+      },
+      "sleep_obs": {
+        "median_process": 29.4612,
+        "min_process": 29.0295,
+        "max_process": 29.8367
+      },
+      "hits": {
+        "median_process": 0.501002,
+        "min_process": 0.4995,
+        "max_process": 0.502008
+      },
+      "fallback": {
+        "median_process": 433,
+        "min_process": 428,
+        "max_process": 436
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17862,
+        "min_process": 17642,
+        "max_process": 17917
+      },
+      "mutex_hold_ns": {
+        "median_process": 14897703,
+        "min_process": 14674203,
+        "max_process": 15080899
+      }
+    }
+  },
+  "contended-d1": {
+    "adaptive": {
+      "lat": {
+        "median_process": 17.528,
+        "min_process": 17.38,
+        "max_process": 17.606
+      },
+      "p95": {
+        "median_process": 21.555,
+        "min_process": 21.078,
+        "max_process": 23.236
+      },
+      "p99": {
+        "median_process": 62.462,
+        "min_process": 55.104,
+        "max_process": 95.39
+      },
+      "cpu": {
+        "median_process": 2.674,
+        "min_process": 2.171,
+        "max_process": 3.496
+      },
+      "throughput": {
+        "median_process": 50889.9,
+        "min_process": 49744.5,
+        "max_process": 56510.4
+      },
+      "polls": {
+        "median_process": 9.814,
+        "min_process": 9.44,
+        "max_process": 10.152
+      },
+      "sleep_req": {
+        "median_process": 0.256,
+        "min_process": 0,
+        "max_process": 0.256
+      },
+      "sleep_obs": {
+        "median_process": 1.35267,
+        "min_process": 0,
+        "max_process": 1.41459
+      },
+      "hits": {
+        "median_process": 0.0865202,
+        "min_process": 0.0840619,
+        "max_process": 0.0896379
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 251,
+        "min_process": 238,
+        "max_process": 272
+      },
+      "mutex_wait_ns": {
+        "median_process": 1609348,
+        "min_process": 1024207,
+        "max_process": 1692713
+      },
+      "mutex_hold_ns": {
+        "median_process": 1768470,
+        "min_process": 1119793,
+        "max_process": 1841139
+      },
+      "status": {
+        "median_process": 0.754,
+        "min_process": 0.503,
+        "max_process": 2.792
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 77.603,
+        "min_process": 77.342,
+        "max_process": 77.633
+      },
+      "p95": {
+        "median_process": 82.075,
+        "min_process": 81.333,
+        "max_process": 82.297
+      },
+      "p99": {
+        "median_process": 94.268,
+        "min_process": 90.497,
+        "max_process": 124.734
+      },
+      "cpu": {
+        "median_process": 3.279,
+        "min_process": 3.279,
+        "max_process": 3.304
+      },
+      "throughput": {
+        "median_process": 15607.5,
+        "min_process": 15316.9,
+        "max_process": 16107.2
+      },
+      "polls": {
+        "median_process": 0.726,
+        "min_process": 0.708,
+        "max_process": 0.742
+      },
+      "sleep_req": {
+        "median_process": 7.26,
+        "min_process": 7.08,
+        "max_process": 7.42
+      },
+      "sleep_obs": {
+        "median_process": 44.6418,
+        "min_process": 43.7425,
+        "max_process": 45.6699
+      },
+      "hits": {
+        "median_process": 0.4095,
+        "min_process": 0.402253,
+        "max_process": 0.411184
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 354,
+        "min_process": 345,
+        "max_process": 357
+      },
+      "mutex_wait_ns": {
+        "median_process": 22673467,
+        "min_process": 22259638,
+        "max_process": 23269822
+      },
+      "mutex_hold_ns": {
+        "median_process": 22718769,
+        "min_process": 22265915,
+        "max_process": 23258728
+      },
+      "status": {
+        "median_process": 63.587,
+        "min_process": 63.578,
+        "max_process": 63.604
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 117.392,
+        "min_process": 117.309,
+        "max_process": 117.508
+      },
+      "p95": {
+        "median_process": 121.354,
+        "min_process": 121.244,
+        "max_process": 121.584
+      },
+      "p99": {
+        "median_process": 133.308,
+        "min_process": 128.513,
+        "max_process": 138.402
+      },
+      "cpu": {
+        "median_process": 3.254,
+        "min_process": 3.24,
+        "max_process": 3.305
+      },
+      "throughput": {
+        "median_process": 10948.9,
+        "min_process": 10798.8,
+        "max_process": 11200.9
+      },
+      "polls": {
+        "median_process": 0.722,
+        "min_process": 0.716,
+        "max_process": 0.74
+      },
+      "sleep_req": {
+        "median_process": 36.1,
+        "min_process": 35.8,
+        "max_process": 37
+      },
+      "sleep_obs": {
+        "median_process": 73.4084,
+        "min_process": 72.6752,
+        "max_process": 74.9468
+      },
+      "hits": {
+        "median_process": 0.404204,
+        "min_process": 0.397772,
+        "max_process": 0.408831
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 355,
+        "min_process": 350,
+        "max_process": 362
+      },
+      "mutex_wait_ns": {
+        "median_process": 36952017,
+        "min_process": 36716111,
+        "max_process": 37786143
+      },
+      "mutex_hold_ns": {
+        "median_process": 37091790,
+        "min_process": 36741661,
+        "max_process": 37873949
+      },
+      "status": {
+        "median_process": 103.553,
+        "min_process": 103.538,
+        "max_process": 103.575
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 75.175,
+        "min_process": 75.133,
+        "max_process": 75.254
+      },
+      "p95": {
+        "median_process": 79.087,
+        "min_process": 78.464,
+        "max_process": 79.779
+      },
+      "p99": {
+        "median_process": 106.179,
+        "min_process": 84.443,
+        "max_process": 107.819
+      },
+      "cpu": {
+        "median_process": 3.29,
+        "min_process": 3.276,
+        "max_process": 3.304
+      },
+      "throughput": {
+        "median_process": 17617.6,
+        "min_process": 15883.7,
+        "max_process": 17931.7
+      },
+      "polls": {
+        "median_process": 0.668,
+        "min_process": 0.664,
+        "max_process": 0.766
+      },
+      "sleep_req": {
+        "median_process": 5.268,
+        "min_process": 5.22,
+        "max_process": 6.052
+      },
+      "sleep_obs": {
+        "median_process": 39.3766,
+        "min_process": 39.2475,
+        "max_process": 45.4302
+      },
+      "hits": {
+        "median_process": 0.42517,
+        "min_process": 0.394945,
+        "max_process": 0.428082
+      },
+      "fallback": {
+        "median_process": 641,
+        "min_process": 636,
+        "max_process": 742
+      },
+      "mutex_contentions": {
+        "median_process": 323,
+        "min_process": 322,
+        "max_process": 374
+      },
+      "mutex_wait_ns": {
+        "median_process": 19959170,
+        "min_process": 19958108,
+        "max_process": 23159342
+      },
+      "mutex_hold_ns": {
+        "median_process": 20059378,
+        "min_process": 20026573,
+        "max_process": 23245476
+      },
+      "status": {
+        "median_process": 61.623,
+        "min_process": 61.601,
+        "max_process": 61.627
+      }
+    }
+  },
+  "idle-gap-d1": {
+    "adaptive": {
+      "lat": {
+        "median_process": 10.263,
+        "min_process": 10.232,
+        "max_process": 10.564
+      },
+      "p95": {
+        "median_process": 64.666,
+        "min_process": 64.386,
+        "max_process": 65.466
+      },
+      "p99": {
+        "median_process": 174.889,
+        "min_process": 126.71,
+        "max_process": 242.787
+      },
+      "cpu": {
+        "median_process": 9.279,
+        "min_process": 9.257,
+        "max_process": 9.454
+      },
+      "throughput": {
+        "median_process": 910.571,
+        "min_process": 910.044,
+        "max_process": 915.817
+      },
+      "polls": {
+        "median_process": 52.38,
+        "min_process": 52.258,
+        "max_process": 52.49
+      },
+      "sleep_req": {
+        "median_process": 0.676,
+        "min_process": 0.4,
+        "max_process": 0.92
+      },
+      "sleep_obs": {
+        "median_process": 11.41,
+        "min_process": 10.5058,
+        "max_process": 14.2412
+      },
+      "hits": {
+        "median_process": 0.0183891,
+        "min_process": 0.0183527,
+        "max_process": 0.0184305
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 43329,
+        "min_process": 40966,
+        "max_process": 45567
+      },
+      "mutex_hold_ns": {
+        "median_process": 10337743,
+        "min_process": 9718378,
+        "max_process": 11670852
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 63.869,
+        "min_process": 63.765,
+        "max_process": 63.893
+      },
+      "p95": {
+        "median_process": 69.572,
+        "min_process": 69.427,
+        "max_process": 69.971
+      },
+      "p99": {
+        "median_process": 188.609,
+        "min_process": 117.418,
+        "max_process": 305.978
+      },
+      "cpu": {
+        "median_process": 2.612,
+        "min_process": 2.501,
+        "max_process": 2.617
+      },
+      "throughput": {
+        "median_process": 876.14,
+        "min_process": 875.02,
+        "max_process": 876.937
+      },
+      "polls": {
+        "median_process": 1.052,
+        "min_process": 1.036,
+        "max_process": 1.076
+      },
+      "sleep_req": {
+        "median_process": 10.52,
+        "min_process": 10.36,
+        "max_process": 10.76
+      },
+      "sleep_obs": {
+        "median_process": 65.7536,
+        "min_process": 64.3977,
+        "max_process": 66.8433
+      },
+      "hits": {
+        "median_process": 0.327654,
+        "min_process": 0.325309,
+        "max_process": 0.329381
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 46381,
+        "min_process": 45036,
+        "max_process": 51303
+      },
+      "mutex_hold_ns": {
+        "median_process": 33539113,
+        "min_process": 32848906,
+        "max_process": 34087326
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 103.915,
+        "min_process": 103.854,
+        "max_process": 103.929
+      },
+      "p95": {
+        "median_process": 109.497,
+        "min_process": 109.265,
+        "max_process": 111.659
+      },
+      "p99": {
+        "median_process": 122.085,
+        "min_process": 113.771,
+        "max_process": 168.913
+      },
+      "cpu": {
+        "median_process": 2.686,
+        "min_process": 2.664,
+        "max_process": 2.699
+      },
+      "throughput": {
+        "median_process": 843.413,
+        "min_process": 842.891,
+        "max_process": 844.013
+      },
+      "polls": {
+        "median_process": 1.014,
+        "min_process": 1.008,
+        "max_process": 1.022
+      },
+      "sleep_req": {
+        "median_process": 50.7,
+        "min_process": 50.4,
+        "max_process": 51.1
+      },
+      "sleep_obs": {
+        "median_process": 103.484,
+        "min_process": 102.844,
+        "max_process": 104.091
+      },
+      "hits": {
+        "median_process": 0.332005,
+        "min_process": 0.330907,
+        "max_process": 0.332447
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 46900,
+        "min_process": 45043,
+        "max_process": 54042
+      },
+      "mutex_hold_ns": {
+        "median_process": 52380586,
+        "min_process": 52114288,
+        "max_process": 52693812
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 62.07,
+        "min_process": 61.804,
+        "max_process": 62.603
+      },
+      "p95": {
+        "median_process": 69.521,
+        "min_process": 68.493,
+        "max_process": 69.674
+      },
+      "p99": {
+        "median_process": 175.924,
+        "min_process": 125.567,
+        "max_process": 189.949
+      },
+      "cpu": {
+        "median_process": 2.855,
+        "min_process": 2.594,
+        "max_process": 3.353
+      },
+      "throughput": {
+        "median_process": 877.096,
+        "min_process": 876.551,
+        "max_process": 879.36
+      },
+      "polls": {
+        "median_process": 1.064,
+        "min_process": 1.036,
+        "max_process": 1.082
+      },
+      "sleep_req": {
+        "median_process": 8.326,
+        "min_process": 8.176,
+        "max_process": 8.42
+      },
+      "sleep_obs": {
+        "median_process": 63.6838,
+        "min_process": 62.1331,
+        "max_process": 64.6141
+      },
+      "hits": {
+        "median_process": 0.326371,
+        "min_process": 0.324465,
+        "max_process": 0.329598
+      },
+      "fallback": {
+        "median_process": 1013,
+        "min_process": 1006,
+        "max_process": 1019
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 52818,
+        "min_process": 50378,
+        "max_process": 56610
+      },
+      "mutex_hold_ns": {
+        "median_process": 32600718,
+        "min_process": 31794057,
+        "max_process": 32995213
+      }
+    }
+  },
+  "memory-d8": {
+    "adaptive": {
+      "lat": {
+        "median_process": 17304.4,
+        "min_process": 17302.7,
+        "max_process": 17310.4
+      },
+      "p95": {
+        "median_process": 35200.956,
+        "min_process": 35200.006,
+        "max_process": 35201.534
+      },
+      "cpu": {
+        "median_process": 88.89,
+        "min_process": 88.318,
+        "max_process": 92.44
+      },
+      "throughput": {
+        "median_process": 226.282,
+        "min_process": 226.281,
+        "max_process": 226.546
+      },
+      "polls": {
+        "median_process": 110.01,
+        "min_process": 110.01,
+        "max_process": 110.06
+      },
+      "sleep_req": {
+        "median_process": 2063.5,
+        "min_process": 2063.5,
+        "max_process": 2066
+      },
+      "sleep_obs": {
+        "median_process": 4376.74,
+        "min_process": 4375.88,
+        "max_process": 4378.04
+      },
+      "hits": {
+        "median_process": 0.00892777,
+        "min_process": 0.00892379,
+        "max_process": 0.00892777
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 7170,
+        "min_process": 6726,
+        "max_process": 7350
+      },
+      "mutex_hold_ns": {
+        "median_process": 440564055,
+        "min_process": 440353316,
+        "max_process": 440652678
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 17258.8,
+        "min_process": 17253.7,
+        "max_process": 17295.7
+      },
+      "p95": {
+        "median_process": 35180.926,
+        "min_process": 35129.337,
+        "max_process": 35186.142
+      },
+      "cpu": {
+        "median_process": 119.493,
+        "min_process": 117.956,
+        "max_process": 120.574
+      },
+      "throughput": {
+        "median_process": 226.632,
+        "min_process": 226.619,
+        "max_process": 226.794
+      },
+      "polls": {
+        "median_process": 71.07,
+        "min_process": 71.04,
+        "max_process": 71.18
+      },
+      "sleep_req": {
+        "median_process": 710.7,
+        "min_process": 710.4,
+        "max_process": 711.8
+      },
+      "sleep_obs": {
+        "median_process": 4374.76,
+        "min_process": 4374.36,
+        "max_process": 4377.55
+      },
+      "hits": {
+        "median_process": 0.0136855,
+        "min_process": 0.0136649,
+        "max_process": 0.0136911
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 7657,
+        "min_process": 7437,
+        "max_process": 8559
+      },
+      "mutex_hold_ns": {
+        "median_process": 439995477,
+        "min_process": 439875019,
+        "max_process": 440123721
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 17303.4,
+        "min_process": 17300.1,
+        "max_process": 17315.1
+      },
+      "p95": {
+        "median_process": 35200.109,
+        "min_process": 35178.695,
+        "max_process": 35200.439
+      },
+      "cpu": {
+        "median_process": 76.12,
+        "min_process": 75.746,
+        "max_process": 78.951
+      },
+      "throughput": {
+        "median_process": 226.541,
+        "min_process": 226.275,
+        "max_process": 226.966
+      },
+      "polls": {
+        "median_process": 44,
+        "min_process": 43.96,
+        "max_process": 44.05
+      },
+      "sleep_req": {
+        "median_process": 2200,
+        "min_process": 2198,
+        "max_process": 2202.5
+      },
+      "sleep_obs": {
+        "median_process": 4388.01,
+        "min_process": 4382.58,
+        "max_process": 4388.6
+      },
+      "hits": {
+        "median_process": 0.0217391,
+        "min_process": 0.0217155,
+        "max_process": 0.0217581
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 6898,
+        "min_process": 6401,
+        "max_process": 9982
+      },
+      "mutex_hold_ns": {
+        "median_process": 440446270,
+        "min_process": 439967477,
+        "max_process": 440486649
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 17275.1,
+        "min_process": 17262.2,
+        "max_process": 17300.2
+      },
+      "p95": {
+        "median_process": 35178.177,
+        "min_process": 35173.596,
+        "max_process": 35274.648
+      },
+      "cpu": {
+        "median_process": 125.282,
+        "min_process": 124.904,
+        "max_process": 125.354
+      },
+      "throughput": {
+        "median_process": 226.562,
+        "min_process": 226.494,
+        "max_process": 226.731
+      },
+      "polls": {
+        "median_process": 74.7,
+        "min_process": 74.68,
+        "max_process": 74.95
+      },
+      "sleep_req": {
+        "median_process": 597.6,
+        "min_process": 597.44,
+        "max_process": 599.6
+      },
+      "sleep_obs": {
+        "median_process": 4373.71,
+        "min_process": 4372.54,
+        "max_process": 4386.74
+      },
+      "hits": {
+        "median_process": 0.0130378,
+        "min_process": 0.0129955,
+        "max_process": 0.0130412
+      },
+      "fallback": {
+        "median_process": 7570,
+        "min_process": 7568,
+        "max_process": 7595
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 7401,
+        "min_process": 7289,
+        "max_process": 8044
+      },
+      "mutex_hold_ns": {
+        "median_process": 440021840,
+        "min_process": 439813407,
+        "max_process": 441231764
+      }
+    }
+  },
+  "minimal-d1": {
+    "adaptive": {
+      "lat": {
+        "median_process": 7.824,
+        "min_process": 7.792,
+        "max_process": 8.046
+      },
+      "p95": {
+        "median_process": 64.233,
+        "min_process": 63.683,
+        "max_process": 64.325
+      },
+      "p99": {
+        "median_process": 64.749,
+        "min_process": 64.088,
+        "max_process": 65.109
+      },
+      "cpu": {
+        "median_process": 7.42,
+        "min_process": 7.407,
+        "max_process": 7.662
+      },
+      "throughput": {
+        "median_process": 69223,
+        "min_process": 36058.4,
+        "max_process": 86680.4
+      },
+      "polls": {
+        "median_process": 48.648,
+        "min_process": 47.386,
+        "max_process": 50.854
+      },
+      "sleep_req": {
+        "median_process": 0.096,
+        "min_process": 0.094,
+        "max_process": 0.52
+      },
+      "sleep_obs": {
+        "median_process": 4.83938,
+        "min_process": 4.80372,
+        "max_process": 13.5693
+      },
+      "hits": {
+        "median_process": 0.0197441,
+        "min_process": 0.01892,
+        "max_process": 0.0202487
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 19187,
+        "min_process": 18737,
+        "max_process": 19843
+      },
+      "mutex_hold_ns": {
+        "median_process": 6368298,
+        "min_process": 6130392,
+        "max_process": 10786378
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 63.161,
+        "min_process": 63.14,
+        "max_process": 63.233
+      },
+      "p95": {
+        "median_process": 63.953,
+        "min_process": 63.946,
+        "max_process": 64.181
+      },
+      "p99": {
+        "median_process": 72.16,
+        "min_process": 66.776,
+        "max_process": 72.405
+      },
+      "cpu": {
+        "median_process": 2.094,
+        "min_process": 2.086,
+        "max_process": 2.133
+      },
+      "throughput": {
+        "median_process": 15989.5,
+        "min_process": 15971.5,
+        "max_process": 15993.7
+      },
+      "polls": {
+        "median_process": 1.02,
+        "min_process": 1.018,
+        "max_process": 1.02
+      },
+      "sleep_req": {
+        "median_process": 10.2,
+        "min_process": 10.18,
+        "max_process": 10.2
+      },
+      "sleep_obs": {
+        "median_process": 62.277,
+        "min_process": 62.2215,
+        "max_process": 62.413
+      },
+      "hits": {
+        "median_process": 0.331126,
+        "min_process": 0.331126,
+        "max_process": 0.331345
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 19119,
+        "min_process": 18859,
+        "max_process": 19303
+      },
+      "mutex_hold_ns": {
+        "median_process": 31451379,
+        "min_process": 31391639,
+        "max_process": 31497639
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 103.167,
+        "min_process": 103.16,
+        "max_process": 103.186
+      },
+      "p95": {
+        "median_process": 103.867,
+        "min_process": 103.849,
+        "max_process": 104.249
+      },
+      "p99": {
+        "median_process": 111.911,
+        "min_process": 106.976,
+        "max_process": 113.346
+      },
+      "cpu": {
+        "median_process": 2.105,
+        "min_process": 2.102,
+        "max_process": 2.11
+      },
+      "throughput": {
+        "median_process": 9898.74,
+        "min_process": 9880.93,
+        "max_process": 9999.84
+      },
+      "polls": {
+        "median_process": 1.012,
+        "min_process": 1.01,
+        "max_process": 1.024
+      },
+      "sleep_req": {
+        "median_process": 50.6,
+        "min_process": 50.5,
+        "max_process": 51.2
+      },
+      "sleep_obs": {
+        "median_process": 100.234,
+        "min_process": 99.637,
+        "max_process": 101.185
+      },
+      "hits": {
+        "median_process": 0.332005,
+        "min_process": 0.330688,
+        "max_process": 0.332226
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 19072,
+        "min_process": 19056,
+        "max_process": 19470
+      },
+      "mutex_hold_ns": {
+        "median_process": 50392987,
+        "min_process": 50107009,
+        "max_process": 50882018
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 61.208,
+        "min_process": 61.176,
+        "max_process": 61.222
+      },
+      "p95": {
+        "median_process": 61.737,
+        "min_process": 61.686,
+        "max_process": 61.785
+      },
+      "p99": {
+        "median_process": 62.767,
+        "min_process": 62.552,
+        "max_process": 64.452
+      },
+      "cpu": {
+        "median_process": 2.126,
+        "min_process": 2.104,
+        "max_process": 2.136
+      },
+      "throughput": {
+        "median_process": 17012.6,
+        "min_process": 16839.6,
+        "max_process": 17013.5
+      },
+      "polls": {
+        "median_process": 1.022,
+        "min_process": 1,
+        "max_process": 1.022
+      },
+      "sleep_req": {
+        "median_process": 8.132,
+        "min_process": 8,
+        "max_process": 8.132
+      },
+      "sleep_obs": {
+        "median_process": 58.9348,
+        "min_process": 57.6215,
+        "max_process": 59.0866
+      },
+      "hits": {
+        "median_process": 0.330907,
+        "min_process": 0.330907,
+        "max_process": 0.333333
+      },
+      "fallback": {
+        "median_process": 1007,
+        "min_process": 1000,
+        "max_process": 1007
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 18803,
+        "min_process": 18760,
+        "max_process": 19117
+      },
+      "mutex_hold_ns": {
+        "median_process": 29746563,
+        "min_process": 29101872,
+        "max_process": 29812318
+      }
+    }
+  },
+  "minimal-d8": {
+    "adaptive": {
+      "lat": {
+        "median_process": 38.048,
+        "min_process": 30.687,
+        "max_process": 38.058
+      },
+      "p95": {
+        "median_process": 66.734,
+        "min_process": 61.035,
+        "max_process": 67.414
+      },
+      "p99": {
+        "median_process": 73.711,
+        "min_process": 64.702,
+        "max_process": 96.827
+      },
+      "cpu": {
+        "median_process": 7.61,
+        "min_process": 7.607,
+        "max_process": 7.624
+      },
+      "throughput": {
+        "median_process": 124420,
+        "min_process": 124146,
+        "max_process": 126737
+      },
+      "polls": {
+        "median_process": 42.944,
+        "min_process": 42.536,
+        "max_process": 45.906
+      },
+      "sleep_req": {
+        "median_process": 0.01,
+        "min_process": 0,
+        "max_process": 0.016
+      },
+      "sleep_obs": {
+        "median_process": 0.536404,
+        "min_process": 0,
+        "max_process": 0.850742
+      },
+      "hits": {
+        "median_process": 0.0222866,
+        "min_process": 0.0208742,
+        "max_process": 0.02248
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17997,
+        "min_process": 17842,
+        "max_process": 18241
+      },
+      "mutex_hold_ns": {
+        "median_process": 3732325,
+        "min_process": 3604956,
+        "max_process": 3803776
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 65.662,
+        "min_process": 65.615,
+        "max_process": 65.75
+      },
+      "p95": {
+        "median_process": 67.125,
+        "min_process": 66.845,
+        "max_process": 72.508
+      },
+      "p99": {
+        "median_process": 108.401,
+        "min_process": 104.542,
+        "max_process": 111.636
+      },
+      "cpu": {
+        "median_process": 0.301,
+        "min_process": 0.299,
+        "max_process": 0.307
+      },
+      "throughput": {
+        "median_process": 107410,
+        "min_process": 107404,
+        "max_process": 107548
+      },
+      "polls": {
+        "median_process": 0.138,
+        "min_process": 0.136,
+        "max_process": 0.142
+      },
+      "sleep_req": {
+        "median_process": 1.38,
+        "min_process": 1.36,
+        "max_process": 1.42
+      },
+      "sleep_obs": {
+        "median_process": 8.43132,
+        "min_process": 8.30313,
+        "max_process": 8.509
+      },
+      "hits": {
+        "median_process": 0.783699,
+        "min_process": 0.778816,
+        "max_process": 0.786164
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17737,
+        "min_process": 17219,
+        "max_process": 17871
+      },
+      "mutex_hold_ns": {
+        "median_process": 4286846,
+        "min_process": 4220555,
+        "max_process": 4337781
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 105.585,
+        "min_process": 105.573,
+        "max_process": 105.653
+      },
+      "p95": {
+        "median_process": 106.702,
+        "min_process": 106.693,
+        "max_process": 106.719
+      },
+      "p99": {
+        "median_process": 108.301,
+        "min_process": 108.125,
+        "max_process": 108.402
+      },
+      "cpu": {
+        "median_process": 0.295,
+        "min_process": 0.295,
+        "max_process": 0.297
+      },
+      "throughput": {
+        "median_process": 71238.7,
+        "min_process": 71055.8,
+        "max_process": 71304.3
+      },
+      "polls": {
+        "median_process": 0.13,
+        "min_process": 0.13,
+        "max_process": 0.132
+      },
+      "sleep_req": {
+        "median_process": 6.5,
+        "min_process": 6.5,
+        "max_process": 6.6
+      },
+      "sleep_obs": {
+        "median_process": 13.1462,
+        "min_process": 13.1339,
+        "max_process": 13.318
+      },
+      "hits": {
+        "median_process": 0.793651,
+        "min_process": 0.791139,
+        "max_process": 0.793651
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17183,
+        "min_process": 17041,
+        "max_process": 17377
+      },
+      "mutex_hold_ns": {
+        "median_process": 6636612,
+        "min_process": 6630406,
+        "max_process": 6723580
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 62.946,
+        "min_process": 62.819,
+        "max_process": 63.375
+      },
+      "p95": {
+        "median_process": 116.948,
+        "min_process": 116.935,
+        "max_process": 117.113
+      },
+      "p99": {
+        "median_process": 120.913,
+        "min_process": 117.865,
+        "max_process": 507.234
+      },
+      "cpu": {
+        "median_process": 0.313,
+        "min_process": 0.311,
+        "max_process": 0.325
+      },
+      "throughput": {
+        "median_process": 84388.8,
+        "min_process": 81323.9,
+        "max_process": 84803
+      },
+      "polls": {
+        "median_process": 0.198,
+        "min_process": 0.196,
+        "max_process": 0.204
+      },
+      "sleep_req": {
+        "median_process": 1.064,
+        "min_process": 1.048,
+        "max_process": 1.082
+      },
+      "sleep_obs": {
+        "median_process": 11.0791,
+        "min_process": 10.851,
+        "max_process": 11.5495
+      },
+      "hits": {
+        "median_process": 0.715308,
+        "min_process": 0.715308,
+        "max_process": 0.720461
+      },
+      "fallback": {
+        "median_process": 59,
+        "min_process": 57,
+        "max_process": 68
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 17797,
+        "min_process": 17698,
+        "max_process": 19104
+      },
+      "mutex_hold_ns": {
+        "median_process": 5631960,
+        "min_process": 5525571,
+        "max_process": 5900716
+      }
+    }
+  },
+  "sustained-d8": {
+    "adaptive": {
+      "lat": {
+        "median_process": 38.103,
+        "min_process": 38.092,
+        "max_process": 38.121
+      },
+      "p95": {
+        "median_process": 66.831,
+        "min_process": 66.541,
+        "max_process": 66.873
+      },
+      "p99": {
+        "median_process": 95.265,
+        "min_process": 89.232,
+        "max_process": 96.839
+      },
+      "cpu": {
+        "median_process": 7.617,
+        "min_process": 7.613,
+        "max_process": 7.617
+      },
+      "throughput": {
+        "median_process": 119760,
+        "min_process": 117024,
+        "max_process": 124918
+      },
+      "polls": {
+        "median_process": 43.1685,
+        "min_process": 42.9135,
+        "max_process": 43.249
+      },
+      "sleep_req": {
+        "median_process": 0.058,
+        "min_process": 0.0338333,
+        "max_process": 0.066
+      },
+      "sleep_obs": {
+        "median_process": 0.780026,
+        "min_process": 0.659393,
+        "max_process": 0.799014
+      },
+      "hits": {
+        "median_process": 0.0221634,
+        "min_process": 0.0221243,
+        "max_process": 0.0222887
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 218512,
+        "min_process": 214873,
+        "max_process": 222231
+      },
+      "mutex_hold_ns": {
+        "median_process": 46156476,
+        "min_process": 45427574,
+        "max_process": 46158646
+      }
+    },
+    "disabled": {
+      "lat": {
+        "median_process": 65.738,
+        "min_process": 65.701,
+        "max_process": 65.818
+      },
+      "p95": {
+        "median_process": 68.179,
+        "min_process": 67.989,
+        "max_process": 68.211
+      },
+      "p99": {
+        "median_process": 118.413,
+        "min_process": 110.145,
+        "max_process": 129.039
+      },
+      "cpu": {
+        "median_process": 0.302,
+        "min_process": 0.302,
+        "max_process": 0.303
+      },
+      "throughput": {
+        "median_process": 104509,
+        "min_process": 104249,
+        "max_process": 105664
+      },
+      "polls": {
+        "median_process": 0.1425,
+        "min_process": 0.140667,
+        "max_process": 0.143833
+      },
+      "sleep_req": {
+        "median_process": 1.425,
+        "min_process": 1.40667,
+        "max_process": 1.43833
+      },
+      "sleep_obs": {
+        "median_process": 8.67189,
+        "min_process": 8.55498,
+        "max_process": 8.76061
+      },
+      "hits": {
+        "median_process": 0.780031,
+        "min_process": 0.77821,
+        "max_process": 0.782167
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 211348,
+        "min_process": 205245,
+        "max_process": 213979
+      },
+      "mutex_hold_ns": {
+        "median_process": 52958481,
+        "min_process": 52227777,
+        "max_process": 53484869
+      }
+    },
+    "fixed": {
+      "lat": {
+        "median_process": 105.711,
+        "min_process": 105.679,
+        "max_process": 105.79
+      },
+      "p95": {
+        "median_process": 107.072,
+        "min_process": 107.024,
+        "max_process": 108.069
+      },
+      "p99": {
+        "median_process": 116.254,
+        "min_process": 113.435,
+        "max_process": 139.296
+      },
+      "cpu": {
+        "median_process": 0.297,
+        "min_process": 0.297,
+        "max_process": 0.301
+      },
+      "throughput": {
+        "median_process": 72915.7,
+        "min_process": 71988.7,
+        "max_process": 73213.1
+      },
+      "polls": {
+        "median_process": 0.127167,
+        "min_process": 0.127,
+        "max_process": 0.129333
+      },
+      "sleep_req": {
+        "median_process": 6.35833,
+        "min_process": 6.35,
+        "max_process": 6.46667
+      },
+      "sleep_obs": {
+        "median_process": 12.8374,
+        "min_process": 12.8184,
+        "max_process": 13.0654
+      },
+      "hits": {
+        "median_process": 0.798403,
+        "min_process": 0.796178,
+        "max_process": 0.798616
+      },
+      "fallback": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 211802,
+        "min_process": 205795,
+        "max_process": 213201
+      },
+      "mutex_hold_ns": {
+        "median_process": 77828964,
+        "min_process": 77734302,
+        "max_process": 79224435
+      }
+    },
+    "predictive": {
+      "lat": {
+        "median_process": 62.966,
+        "min_process": 62.944,
+        "max_process": 62.982
+      },
+      "p95": {
+        "median_process": 117.026,
+        "min_process": 117.005,
+        "max_process": 117.026
+      },
+      "p99": {
+        "median_process": 121.034,
+        "min_process": 120.982,
+        "max_process": 121.981
+      },
+      "cpu": {
+        "median_process": 0.31,
+        "min_process": 0.309,
+        "max_process": 0.311
+      },
+      "throughput": {
+        "median_process": 84483.1,
+        "min_process": 83099.9,
+        "max_process": 84876.4
+      },
+      "polls": {
+        "median_process": 0.196,
+        "min_process": 0.1945,
+        "max_process": 0.197333
+      },
+      "sleep_req": {
+        "median_process": 1.05283,
+        "min_process": 1.04183,
+        "max_process": 1.06083
+      },
+      "sleep_obs": {
+        "median_process": 10.9866,
+        "min_process": 10.8612,
+        "max_process": 10.9875
+      },
+      "hits": {
+        "median_process": 0.719166,
+        "min_process": 0.718391,
+        "max_process": 0.721067
+      },
+      "fallback": {
+        "median_process": 765,
+        "min_process": 762,
+        "max_process": 786
+      },
+      "mutex_contentions": {
+        "median_process": 0,
+        "min_process": 0,
+        "max_process": 0
+      },
+      "mutex_wait_ns": {
+        "median_process": 208372,
+        "min_process": 207975,
+        "max_process": 208879
+      },
+      "mutex_hold_ns": {
+        "median_process": 67066027,
+        "min_process": 66306165,
+        "max_process": 67083548
+      }
+    }
+  }
+}

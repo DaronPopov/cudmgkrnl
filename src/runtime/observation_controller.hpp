@@ -75,6 +75,9 @@ class ObservationController {
 
   [[nodiscard]] Stats stats() const noexcept { return stats_; }
   [[nodiscard]] std::array<std::uint8_t, 4> counters() const noexcept { return counters_; }
+  [[nodiscard]] std::uint8_t counter(std::size_t index) const noexcept {
+    return counters_[index < counters_.size() ? index : counters_.size() - 1];
+  }
 
  private:
   enum : std::uint8_t { StronglyNotReady = 0, WeaklyNotReady = 1,

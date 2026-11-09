@@ -31,6 +31,16 @@ python3 benchmarks/kernel_api/diagnostics/run_pass11_matrix.py
 
 The default output directory is `docs/kernel-api/diagnostics/results/pass11/`. The script runs one benchmark process at a time. See [PASS 11 results](../../../docs/kernel-api/pass11-results.md) for actual values, CPU-versus-latency interpretation and limitations. A predictor hit or miss is only an observation outcome; acquired `completed` state remains the only completion authority.
 
+## PASS 12 attribution tools
+
+The PASS 12 matrix runner rotates policy order and launches three independent processes per workload by default:
+
+```sh
+python3 benchmarks/kernel_api/diagnostics/run_pass12_matrix.py --process-repetitions 3
+```
+
+It writes verified four-policy JSON runs and an order manifest under `docs/kernel-api/diagnostics/results/pass12/matrix/`. To record bounded predictor decisions for a focused run, pass `--trace on`; the benchmark writes `<summary>.trace.jsonl` after completion. The standalone `cudmgkrnl_kernel_api_host_sleep_probe` compares host `sleep_for` intervals without CUDA; `--competing on` adds one busy CPU worker. See [PASS 12 results](../../../docs/kernel-api/pass12-results.md) and [failure attribution](../../../docs/kernel-api/pass12-failure-attribution.md) for measured outcomes and the host/GPU load procedure.
+
 The device diagnostic ring retains at most 1,024 newest command records and reports overwritten record count. Diagnostic-on device timing is perturbed and must not be treated as production performance.
 
 The synchronization probe compares equal-count CTA and cooperative grid barriers:

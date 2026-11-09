@@ -1,0 +1,34 @@
+{
+  "records": 728,
+  "commands": 500,
+  "observations_per_command": {
+    "3": 105,
+    "1": 391,
+    "2": 2,
+    "11": 1,
+    "7": 1
+  },
+  "first_observation_visible": {
+    "False": 109,
+    "True": 391
+  },
+  "submit_to_wait_age_us": {
+    "n": 500,
+    "median": 62.681,
+    "p95": 105.703,
+    "min": 0.792,
+    "max": 606.459
+  },
+  "completion_interval_width_us": {
+    "n": 109,
+    "median": 56.486000000000004,
+    "p95": 60.65499999999997,
+    "min": 0.20199999999999999,
+    "max": 97.23100000000001
+  },
+  "decision_counts": {
+    "0_8us": 46,
+    "1_4us": 71,
+    "2_1us": 2
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "trace_runs": 3,
+  "observations": 4532,
+  "commands": 1500,
+  "observations_per_command": {
+    "3": 1493,
+    "11": 1,
+    "7": 1,
+    "4": 1,
+    "9": 1,
+    "6": 2,
+    "10": 1
+  },
+  "bucket_observations": {
+    "0": 2999,
+    "3": 1457,
+    "2": 75,
+    "1": 1
+  },
+  "bucket_hit_miss": {
+    "0_miss": 2999,
+    "3_hit": 1426,
+    "2_hit": 74,
+    "3_miss": 31,
+    "2_miss": 1,
+    "1_miss": 1
+  },
+  "state_transitions": {
+    "b0_1_to_0": 3,
+    "b0_0_to_0": 2996,
+    "b3_1_to_2": 9,
+    "b3_2_to_3": 9,
+    "b3_3_to_3": 1402,
+    "b2_1_to_2": 3,
+    "b3_3_to_2": 6,
+    "b3_2_to_1": 6,
+    "b3_1_to_0": 6,
+    "b3_0_to_0": 13,
+    "b3_0_to_1": 6,
+    "b2_2_to_3": 4,
+    "b2_3_to_3": 67,
+    "b2_3_to_2": 1,
+    "b1_0_to_0": 1
+  },
+  "decisions_counter_to_delay": {
+    "0_8us": 1519,
+    "2_1us": 7,
+    "1_4us": 6
+  },
+  "fallback_decisions": 1519,
+  "cold_start_decisions": 3,
+  "interval_width_us": {
+    "n": 1500,
+    "median": 60.278,
+    "p95": 60.587,
+    "p99": 61.286
+  },
+  "wake_to_observation_us": {
+    "n": 1500,
+    "median": 0.016,
+    "p95": 0.018,
+    "p99": 0.018
+  },
+  "predictor_update_and_decision_ns": {
+    "n": 1532,
+    "median": 26.0,
+    "p95": 29,
+    "p99": 64
+  },
+  "requested_sleep_us": {
+    "n": 1532,
+    "median": 8.0,
+    "p95": 8.0,
+    "p99": 8.0
+  },
+  "actual_sleep_us": {
+    "n": 1532,
+    "median": 59.95,
+    "p95": 60.169,
+    "p99": 60.79
+  }
+}
