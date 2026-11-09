@@ -317,3 +317,18 @@ ownership authorities. They do not qualify numerical overflow of the `uint32_t` 
 counters, long-lived fleet reliability, other GPU architectures, or arbitrary client CUDA build
 topologies. See [the PASS 07 inventory](pass07-stress-inventory.md) and
 [PASS 07 results](pass07-results.md) for exact capacities, commands and tested evidence.
+
+## Resident completion observation
+
+`Runtime::wait()` schedules host observations using fixed 50 microsecond sleeps by default or the
+opt-in adaptive cadence. Adaptive is the recommended choice when low host-observed latency for
+short resident work is more important than host CPU consumption; it performs 64 immediate
+re-observation opportunities and then bounded exponential sleeps. Fixed remains available as the
+low-CPU compatibility default. Diagnostic predictive and disabled-control schedules are not
+production policies.
+
+Scheduling only determines when the host checks. `Impl::observe_persistent()` remains the single
+completion verifier and retirement authority: it acquire-loads the system-scope completed
+watermark, qualifies ticket/epoch/record generations, and then releases resources. Neither a
+polling delay nor a timeout can establish completion. See [PASS 13 adaptive observation](pass13-adaptive-observation-architecture.md)
+for measured tradeoffs and the default-policy decision.

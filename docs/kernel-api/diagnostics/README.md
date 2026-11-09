@@ -31,3 +31,16 @@ build/pass09-diagnostic-release/cudmgkrnl_kernel_api_sync_probe \
 ```
 
 Details and limitations: [timing methodology](../../../docs/kernel-api/diagnostics/timing-methodology.md) and [boundary inventory](../../../docs/kernel-api/diagnostics/boundary-inventory.md).
+
+PASS 13 compares the production fixed and adaptive wait policies with diagnostics and device
+timestamps disabled:
+
+```sh
+python3 benchmarks/kernel_api/diagnostics/run_pass13_matrix.py --process-repetitions 3
+```
+
+The runner rotates policy order and writes raw JSON plus an order manifest under
+`docs/kernel-api/diagnostics/results/pass13/matrix/`. It covers minimal depth 1/8, arithmetic,
+memory, multi-buffer, sustained, idle-gap, and one competing `status()` caller. The report records
+process and waiter-thread CPU separately. Predictive and deterministic disabled-control modes are
+retained only for historical diagnostic comparisons and are not normal production policies.

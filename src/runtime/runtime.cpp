@@ -5,6 +5,7 @@
 #include "execution/epoch_history.hpp"
 #include "execution/submission_records.hpp"
 #include "memory/device_allocation.hpp"
+#include "adaptive_schedule.hpp"
 #if defined(CUDMGKRNL_DIAGNOSTICS) || defined(CUDMGKRNL_TESTING)
 #include "observation_controller.hpp"
 #endif
@@ -1415,8 +1416,7 @@ void Runtime::wait(SubmissionHandle handle) {
   if (requested.persistent) {
     check_cuda("CUDA device selection", cudaSetDevice(impl_->config.device_id));
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    std::uint32_t adaptive_polls = 0;
-    std::uint32_t adaptive_sleep_us = 1;
+    detail::AdaptiveSchedule adaptive_schedule;
     while (requested.status == SubmissionState::Executing) {
 #ifdef CUDMGKRNL_DIAGNOSTICS
       const auto observation_start = impl_->wait_trace_enabled
@@ -1488,7 +1488,7 @@ void Runtime::wait(SubmissionHandle handle) {
           ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
 #endif
       const auto delay = impl_->observation_controller.next_delay(
-          policy, now - wait_start, adaptive_polls, adaptive_sleep_us);
+          policy, now - wait_start, adaptive_schedule);
 #ifdef CUDMGKRNL_DIAGNOSTICS
       const auto predictor_work_end = impl_->wait_trace_enabled
           ? detail::ObservationController::Clock::now() : detail::ObservationController::Clock::time_point{};
@@ -1507,15 +1507,12 @@ void Runtime::wait(SubmissionHandle handle) {
                 predictor_work_end - predictor_work_start).count());
       }
 #endif
-      if (policy == detail::ObservationPolicy::Adaptive && adaptive_polls++ >= 64)
-        adaptive_sleep_us = std::min<std::uint32_t>(adaptive_sleep_us * 2, 50);
       if (delay.count() == 0) continue;
 #else
-      std::chrono::microseconds delay{50};
+      auto delay = detail::AdaptiveSchedule::fixed_delay();
       if (impl_->config.persistent_wait_policy == RuntimeConfig::WaitPolicy::Adaptive) {
-        if (adaptive_polls++ < 64) continue;
-        delay = std::chrono::microseconds(adaptive_sleep_us);
-        adaptive_sleep_us = std::min<std::uint32_t>(adaptive_sleep_us * 2, 50);
+        delay = adaptive_schedule.next_delay();
+        if (delay.count() == 0) continue;
       }
 #endif
       const auto requested_sleep = std::chrono::steady_clock::now();

@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include "adaptive_schedule.hpp"
 
 namespace cudmgkrnl::detail {
 
@@ -33,13 +34,10 @@ class ObservationController {
 
   [[nodiscard]] std::chrono::microseconds next_delay(ObservationPolicy policy,
                                                        Clock::duration elapsed,
-                                                       std::uint32_t adaptive_polls,
-                                                       std::uint32_t adaptive_sleep_us) noexcept {
+                                                       AdaptiveSchedule& adaptive) noexcept {
     switch (policy) {
-      case ObservationPolicy::Fixed: return std::chrono::microseconds(50);
-      case ObservationPolicy::Adaptive:
-        return adaptive_polls < 64 ? std::chrono::microseconds(0)
-                                   : std::chrono::microseconds(adaptive_sleep_us);
+      case ObservationPolicy::Fixed: return AdaptiveSchedule::fixed_delay();
+      case ObservationPolicy::Adaptive: return adaptive.next_delay();
       case ObservationPolicy::DisabledControl:
         return std::chrono::microseconds(10);
       case ObservationPolicy::Predictive: {

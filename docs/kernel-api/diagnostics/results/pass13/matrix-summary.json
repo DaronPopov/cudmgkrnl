@@ -1,0 +1,1216 @@
+{
+  "process_repetitions": 3,
+  "run_count": 48,
+  "device_timestamps": "disabled",
+  "correctness": "passed",
+  "results": [
+    {
+      "case": "minimal-d1",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-minimal-d1-fixed.json",
+              "p50_us": 103.188,
+              "p95_us": 103.728,
+              "p99_us": 107.015,
+              "throughput_s": 9999.75,
+              "thread_cpu_us": 2.134,
+              "process_cpu_pct": 2.73244,
+              "polls": 1,
+              "requested_sleep_us": 50,
+              "observed_sleep_us": 98.8599,
+              "mutex_acquire_wait_ms": 0.01869,
+              "mutex_hold_ms": 49.680404,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-minimal-d1-fixed.json",
+              "p50_us": 103.155,
+              "p95_us": 103.598,
+              "p99_us": 104.455,
+              "throughput_s": 10000.3,
+              "thread_cpu_us": 2.099,
+              "process_cpu_pct": 2.75132,
+              "polls": 1,
+              "requested_sleep_us": 50,
+              "observed_sleep_us": 98.6632,
+              "mutex_acquire_wait_ms": 0.018446,
+              "mutex_hold_ms": 49.587322,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-minimal-d1-fixed.json",
+              "p50_us": 103.374,
+              "p95_us": 105.921,
+              "p99_us": 113.989,
+              "throughput_s": 9960.63,
+              "thread_cpu_us": 2.305,
+              "process_cpu_pct": 3.01192,
+              "polls": 1,
+              "requested_sleep_us": 50,
+              "observed_sleep_us": 99.3199,
+              "mutex_acquire_wait_ms": 0.020802,
+              "mutex_hold_ms": 49.966615,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 103.188,
+          "p50_us_process_range": [
+            103.155,
+            103.374
+          ],
+          "p95_us_median_across_processes": 103.728,
+          "p99_us_median_across_processes": 107.015,
+          "throughput_s_median_across_processes": 9999.75,
+          "thread_cpu_us_median_across_processes": 2.134,
+          "process_cpu_pct_median_across_processes": 2.75132,
+          "process_cpu_pct_process_range": [
+            2.73244,
+            3.01192
+          ],
+          "polls_median_across_processes": 1,
+          "requested_sleep_us_median_across_processes": 50,
+          "observed_sleep_us_median_across_processes": 98.8599,
+          "mutex_acquire_wait_ms_median_across_processes": 0.01869,
+          "mutex_hold_ms_median_across_processes": 49.680404,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-minimal-d1-adaptive.json",
+              "p50_us": 8.081,
+              "p95_us": 64.53,
+              "p99_us": 66.827,
+              "throughput_s": 66215.8,
+              "thread_cpu_us": 7.689,
+              "process_cpu_pct": 59.0445,
+              "polls": 49.01,
+              "requested_sleep_us": 0.122,
+              "observed_sleep_us": 6.41334,
+              "mutex_acquire_wait_ms": 0.018643,
+              "mutex_hold_ms": 7.232491,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-minimal-d1-adaptive.json",
+              "p50_us": 8.071,
+              "p95_us": 63.933,
+              "p99_us": 64.222,
+              "throughput_s": 78406.7,
+              "thread_cpu_us": 7.672,
+              "process_cpu_pct": 67.6206,
+              "polls": 49.306,
+              "requested_sleep_us": 0.082,
+              "observed_sleep_us": 4.341,
+              "mutex_acquire_wait_ms": 0.018775,
+              "mutex_hold_ms": 6.050477,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-minimal-d1-adaptive.json",
+              "p50_us": 8.196,
+              "p95_us": 63.874,
+              "p99_us": 64.263,
+              "throughput_s": 71913,
+              "thread_cpu_us": 7.773,
+              "process_cpu_pct": 62.9018,
+              "polls": 50.33,
+              "requested_sleep_us": 0.116,
+              "observed_sleep_us": 6.07742,
+              "mutex_acquire_wait_ms": 0.018326,
+              "mutex_hold_ms": 6.980135,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 8.081,
+          "p50_us_process_range": [
+            8.071,
+            8.196
+          ],
+          "p95_us_median_across_processes": 63.933,
+          "p99_us_median_across_processes": 64.263,
+          "throughput_s_median_across_processes": 71913,
+          "thread_cpu_us_median_across_processes": 7.689,
+          "process_cpu_pct_median_across_processes": 62.9018,
+          "process_cpu_pct_process_range": [
+            59.0445,
+            67.6206
+          ],
+          "polls_median_across_processes": 49.306,
+          "requested_sleep_us_median_across_processes": 0.116,
+          "observed_sleep_us_median_across_processes": 6.07742,
+          "mutex_acquire_wait_ms_median_across_processes": 0.018643,
+          "mutex_hold_ms_median_across_processes": 6.980135,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "minimal-d8",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-minimal-d8-fixed.json",
+              "p50_us": 105.565,
+              "p95_us": 106.644,
+              "p99_us": 107.799,
+              "throughput_s": 71280.1,
+              "thread_cpu_us": 0.297,
+              "process_cpu_pct": 7.01306,
+              "polls": 0.13,
+              "requested_sleep_us": 6.5,
+              "observed_sleep_us": 13.1496,
+              "mutex_acquire_wait_ms": 0.017113,
+              "mutex_hold_ms": 6.635951,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-minimal-d8-fixed.json",
+              "p50_us": 105.674,
+              "p95_us": 107.713,
+              "p99_us": 115.278,
+              "throughput_s": 70894.9,
+              "thread_cpu_us": 0.3,
+              "process_cpu_pct": 7.03426,
+              "polls": 0.132,
+              "requested_sleep_us": 6.6,
+              "observed_sleep_us": 13.2166,
+              "mutex_acquire_wait_ms": 0.017129,
+              "mutex_hold_ms": 6.676622,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-minimal-d8-fixed.json",
+              "p50_us": 105.595,
+              "p95_us": 106.611,
+              "p99_us": 107.699,
+              "throughput_s": 71237.2,
+              "thread_cpu_us": 0.297,
+              "process_cpu_pct": 7.07719,
+              "polls": 0.13,
+              "requested_sleep_us": 6.5,
+              "observed_sleep_us": 13.1277,
+              "mutex_acquire_wait_ms": 0.017402,
+              "mutex_hold_ms": 6.62503,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 105.595,
+          "p50_us_process_range": [
+            105.565,
+            105.674
+          ],
+          "p95_us_median_across_processes": 106.644,
+          "p99_us_median_across_processes": 107.799,
+          "throughput_s_median_across_processes": 71237.2,
+          "thread_cpu_us_median_across_processes": 0.297,
+          "process_cpu_pct_median_across_processes": 7.03426,
+          "process_cpu_pct_process_range": [
+            7.01306,
+            7.07719
+          ],
+          "polls_median_across_processes": 0.13,
+          "requested_sleep_us_median_across_processes": 6.5,
+          "observed_sleep_us_median_across_processes": 13.1496,
+          "mutex_acquire_wait_ms_median_across_processes": 0.017129,
+          "mutex_hold_ms_median_across_processes": 6.635951,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-minimal-d8-adaptive.json",
+              "p50_us": 36.221,
+              "p95_us": 64.093,
+              "p99_us": 75.073,
+              "throughput_s": 121147,
+              "thread_cpu_us": 7.848,
+              "process_cpu_pct": 99.9998,
+              "polls": 44.126,
+              "requested_sleep_us": 0.002,
+              "observed_sleep_us": 0.107226,
+              "mutex_acquire_wait_ms": 0.018066,
+              "mutex_hold_ms": 3.791668,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-minimal-d8-adaptive.json",
+              "p50_us": 38.089,
+              "p95_us": 73.598,
+              "p99_us": 93.427,
+              "throughput_s": 121826,
+              "thread_cpu_us": 7.613,
+              "process_cpu_pct": 93.5942,
+              "polls": 42.11,
+              "requested_sleep_us": 0.014,
+              "observed_sleep_us": 0.74347,
+              "mutex_acquire_wait_ms": 0.017947,
+              "mutex_hold_ms": 3.775007,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-minimal-d8-adaptive.json",
+              "p50_us": 38.042,
+              "p95_us": 73.429,
+              "p99_us": 108.406,
+              "throughput_s": 114487,
+              "thread_cpu_us": 7.592,
+              "process_cpu_pct": 88.1867,
+              "polls": 41.152,
+              "requested_sleep_us": 0.022,
+              "observed_sleep_us": 1.08776,
+              "mutex_acquire_wait_ms": 0.018611,
+              "mutex_hold_ms": 3.932814,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 38.042,
+          "p50_us_process_range": [
+            36.221,
+            38.089
+          ],
+          "p95_us_median_across_processes": 73.429,
+          "p99_us_median_across_processes": 93.427,
+          "throughput_s_median_across_processes": 121147,
+          "thread_cpu_us_median_across_processes": 7.613,
+          "process_cpu_pct_median_across_processes": 93.5942,
+          "process_cpu_pct_process_range": [
+            88.1867,
+            99.9998
+          ],
+          "polls_median_across_processes": 42.11,
+          "requested_sleep_us_median_across_processes": 0.014,
+          "observed_sleep_us_median_across_processes": 0.74347,
+          "mutex_acquire_wait_ms_median_across_processes": 0.018066,
+          "mutex_hold_ms_median_across_processes": 3.791668,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "arithmetic-d8",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-arithmetic-d8-fixed.json",
+              "p50_us": 107.48,
+              "p95_us": 209.867,
+              "p99_us": 224.653,
+              "throughput_s": 37929.3,
+              "thread_cpu_us": 0.315,
+              "process_cpu_pct": 4.71438,
+              "polls": 0.254,
+              "requested_sleep_us": 12.7,
+              "observed_sleep_us": 25.7147,
+              "mutex_acquire_wait_ms": 0.017474,
+              "mutex_hold_ms": 12.970279,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-arithmetic-d8-fixed.json",
+              "p50_us": 106.744,
+              "p95_us": 209.588,
+              "p99_us": 211.367,
+              "throughput_s": 37042.4,
+              "thread_cpu_us": 0.31,
+              "process_cpu_pct": 4.61808,
+              "polls": 0.256,
+              "requested_sleep_us": 12.8,
+              "observed_sleep_us": 25.9793,
+              "mutex_acquire_wait_ms": 0.017716,
+              "mutex_hold_ms": 13.09014,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-arithmetic-d8-fixed.json",
+              "p50_us": 107.377,
+              "p95_us": 209.487,
+              "p99_us": 213.14,
+              "throughput_s": 37960.8,
+              "thread_cpu_us": 0.311,
+              "process_cpu_pct": 4.73538,
+              "polls": 0.252,
+              "requested_sleep_us": 12.6,
+              "observed_sleep_us": 25.5612,
+              "mutex_acquire_wait_ms": 0.017563,
+              "mutex_hold_ms": 12.876823,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 107.377,
+          "p50_us_process_range": [
+            106.744,
+            107.48
+          ],
+          "p95_us_median_across_processes": 209.588,
+          "p99_us_median_across_processes": 213.14,
+          "throughput_s_median_across_processes": 37929.3,
+          "thread_cpu_us_median_across_processes": 0.311,
+          "process_cpu_pct_median_across_processes": 4.71438,
+          "process_cpu_pct_process_range": [
+            4.61808,
+            4.73538
+          ],
+          "polls_median_across_processes": 0.254,
+          "requested_sleep_us_median_across_processes": 12.7,
+          "observed_sleep_us_median_across_processes": 25.7147,
+          "mutex_acquire_wait_ms_median_across_processes": 0.017563,
+          "mutex_hold_ms_median_across_processes": 12.970279,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-arithmetic-d8-adaptive.json",
+              "p50_us": 135.484,
+              "p95_us": 210.956,
+              "p99_us": 231.846,
+              "throughput_s": 37374.7,
+              "thread_cpu_us": 7.837,
+              "process_cpu_pct": 25.4019,
+              "polls": 33.872,
+              "requested_sleep_us": 0.396,
+              "observed_sleep_us": 20.3903,
+              "mutex_acquire_wait_ms": 0.017338,
+              "mutex_hold_ms": 12.94406,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-arithmetic-d8-adaptive.json",
+              "p50_us": 135.759,
+              "p95_us": 211.513,
+              "p99_us": 219.982,
+              "throughput_s": 37749.9,
+              "thread_cpu_us": 8.005,
+              "process_cpu_pct": 26.1277,
+              "polls": 35.18,
+              "requested_sleep_us": 0.396,
+              "observed_sleep_us": 20.3037,
+              "mutex_acquire_wait_ms": 0.017933,
+              "mutex_hold_ms": 12.98442,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-arithmetic-d8-adaptive.json",
+              "p50_us": 135.955,
+              "p95_us": 212.123,
+              "p99_us": 219.999,
+              "throughput_s": 37413.2,
+              "thread_cpu_us": 7.662,
+              "process_cpu_pct": 25.7158,
+              "polls": 34.238,
+              "requested_sleep_us": 0.402,
+              "observed_sleep_us": 20.3614,
+              "mutex_acquire_wait_ms": 0.017614,
+              "mutex_hold_ms": 12.996663,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 135.759,
+          "p50_us_process_range": [
+            135.484,
+            135.955
+          ],
+          "p95_us_median_across_processes": 211.513,
+          "p99_us_median_across_processes": 219.999,
+          "throughput_s_median_across_processes": 37413.2,
+          "thread_cpu_us_median_across_processes": 7.837,
+          "process_cpu_pct_median_across_processes": 25.7158,
+          "process_cpu_pct_process_range": [
+            25.4019,
+            26.1277
+          ],
+          "polls_median_across_processes": 34.238,
+          "requested_sleep_us_median_across_processes": 0.396,
+          "observed_sleep_us_median_across_processes": 20.3614,
+          "mutex_acquire_wait_ms_median_across_processes": 0.017614,
+          "mutex_hold_ms_median_across_processes": 12.98442,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "memory-d8",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-memory-d8-fixed.json",
+              "p50_us": 17383.8,
+              "p95_us": 34712.456,
+              "p99_us": null,
+              "throughput_s": 230.164,
+              "thread_cpu_us": 76.883,
+              "process_cpu_pct": 1.80034,
+              "polls": 43.43,
+              "requested_sleep_us": 2171.5,
+              "observed_sleep_us": 4329.16,
+              "mutex_acquire_wait_ms": 0.005557,
+              "mutex_hold_ms": 434.273611,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-memory-d8-fixed.json",
+              "p50_us": 17384.6,
+              "p95_us": 34711.855,
+              "p99_us": null,
+              "throughput_s": 230.158,
+              "thread_cpu_us": 73.836,
+              "process_cpu_pct": 1.77943,
+              "polls": 43.41,
+              "requested_sleep_us": 2170.5,
+              "observed_sleep_us": 4329.28,
+              "mutex_acquire_wait_ms": 0.003997,
+              "mutex_hold_ms": 434.312702,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-memory-d8-fixed.json",
+              "p50_us": 17386,
+              "p95_us": 34712.968,
+              "p99_us": null,
+              "throughput_s": 230.16,
+              "thread_cpu_us": 77.052,
+              "process_cpu_pct": 1.84997,
+              "polls": 43.43,
+              "requested_sleep_us": 2171.5,
+              "observed_sleep_us": 4332.45,
+              "mutex_acquire_wait_ms": 0.005224,
+              "mutex_hold_ms": 434.683506,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 17384.6,
+          "p50_us_process_range": [
+            17383.8,
+            17386
+          ],
+          "p95_us_median_across_processes": 34712.456,
+          "p99_us_median_across_processes": null,
+          "throughput_s_median_across_processes": 230.16,
+          "thread_cpu_us_median_across_processes": 76.883,
+          "process_cpu_pct_median_across_processes": 1.80034,
+          "process_cpu_pct_process_range": [
+            1.77943,
+            1.84997
+          ],
+          "polls_median_across_processes": 43.43,
+          "requested_sleep_us_median_across_processes": 2171.5,
+          "observed_sleep_us_median_across_processes": 4329.28,
+          "mutex_acquire_wait_ms_median_across_processes": 0.005224,
+          "mutex_hold_ms_median_across_processes": 434.312702,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-memory-d8-adaptive.json",
+              "p50_us": 17385.4,
+              "p95_us": 34713.76,
+              "p99_us": null,
+              "throughput_s": 230.16,
+              "thread_cpu_us": 86.617,
+              "process_cpu_pct": 2.06112,
+              "polls": 109.73,
+              "requested_sleep_us": 2049.5,
+              "observed_sleep_us": 4349.33,
+              "mutex_acquire_wait_ms": 0.004241,
+              "mutex_hold_ms": 437.409373,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-memory-d8-adaptive.json",
+              "p50_us": 17385.7,
+              "p95_us": 34718.716,
+              "p99_us": null,
+              "throughput_s": 230.157,
+              "thread_cpu_us": 89.374,
+              "process_cpu_pct": 2.1066,
+              "polls": 109.5,
+              "requested_sleep_us": 2038,
+              "observed_sleep_us": 4325.14,
+              "mutex_acquire_wait_ms": 0.004407,
+              "mutex_hold_ms": 435.002026,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-memory-d8-adaptive.json",
+              "p50_us": 17405.6,
+              "p95_us": 34691.829,
+              "p99_us": null,
+              "throughput_s": 230.425,
+              "thread_cpu_us": 88.402,
+              "process_cpu_pct": 2.11037,
+              "polls": 109.46,
+              "requested_sleep_us": 2036,
+              "observed_sleep_us": 4321.53,
+              "mutex_acquire_wait_ms": 0.005535,
+              "mutex_hold_ms": 434.586837,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 17385.7,
+          "p50_us_process_range": [
+            17385.4,
+            17405.6
+          ],
+          "p95_us_median_across_processes": 34713.76,
+          "p99_us_median_across_processes": null,
+          "throughput_s_median_across_processes": 230.16,
+          "thread_cpu_us_median_across_processes": 88.402,
+          "process_cpu_pct_median_across_processes": 2.1066,
+          "process_cpu_pct_process_range": [
+            2.06112,
+            2.11037
+          ],
+          "polls_median_across_processes": 109.5,
+          "requested_sleep_us_median_across_processes": 2038,
+          "observed_sleep_us_median_across_processes": 4325.14,
+          "mutex_acquire_wait_ms_median_across_processes": 0.004407,
+          "mutex_hold_ms_median_across_processes": 435.002026,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "multi-buffer-d8",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-multi-buffer-d8-fixed.json",
+              "p50_us": 208.167,
+              "p95_us": 311.718,
+              "p99_us": 312.258,
+              "throughput_s": 25719.4,
+              "thread_cpu_us": 0.321,
+              "process_cpu_pct": 3.99333,
+              "polls": 0.38,
+              "requested_sleep_us": 19,
+              "observed_sleep_us": 37.5999,
+              "mutex_acquire_wait_ms": 0.017593,
+              "mutex_hold_ms": 18.946376,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-multi-buffer-d8-fixed.json",
+              "p50_us": 208.145,
+              "p95_us": 311.565,
+              "p99_us": 312.012,
+              "throughput_s": 26013.1,
+              "thread_cpu_us": 0.318,
+              "process_cpu_pct": 3.97537,
+              "polls": 0.38,
+              "requested_sleep_us": 19,
+              "observed_sleep_us": 37.4552,
+              "mutex_acquire_wait_ms": 0.017205,
+              "mutex_hold_ms": 18.857599,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-multi-buffer-d8-fixed.json",
+              "p50_us": 208.139,
+              "p95_us": 311.57,
+              "p99_us": 313.105,
+              "throughput_s": 25677,
+              "thread_cpu_us": 0.317,
+              "process_cpu_pct": 4.02237,
+              "polls": 0.38,
+              "requested_sleep_us": 19,
+              "observed_sleep_us": 37.8029,
+              "mutex_acquire_wait_ms": 0.017919,
+              "mutex_hold_ms": 19.040597,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 208.145,
+          "p50_us_process_range": [
+            208.139,
+            208.167
+          ],
+          "p95_us_median_across_processes": 311.57,
+          "p99_us_median_across_processes": 312.258,
+          "throughput_s_median_across_processes": 25719.4,
+          "thread_cpu_us_median_across_processes": 0.318,
+          "process_cpu_pct_median_across_processes": 3.99333,
+          "process_cpu_pct_process_range": [
+            3.97537,
+            4.02237
+          ],
+          "polls_median_across_processes": 0.38,
+          "requested_sleep_us_median_across_processes": 19,
+          "observed_sleep_us_median_across_processes": 37.5999,
+          "mutex_acquire_wait_ms_median_across_processes": 0.017593,
+          "mutex_hold_ms_median_across_processes": 18.946376,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-multi-buffer-d8-adaptive.json",
+              "p50_us": 132.402,
+              "p95_us": 265.428,
+              "p99_us": 267.532,
+              "throughput_s": 30014.1,
+              "thread_cpu_us": 11.506,
+              "process_cpu_pct": 22.5747,
+              "polls": 37.36,
+              "requested_sleep_us": 0.506,
+              "observed_sleep_us": 26.4515,
+              "mutex_acquire_wait_ms": 0.017613,
+              "mutex_hold_ms": 16.2545,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-multi-buffer-d8-adaptive.json",
+              "p50_us": 132.546,
+              "p95_us": 266.055,
+              "p99_us": 268.908,
+              "throughput_s": 30074.6,
+              "thread_cpu_us": 10.517,
+              "process_cpu_pct": 23.161,
+              "polls": 37.48,
+              "requested_sleep_us": 0.498,
+              "observed_sleep_us": 26.141,
+              "mutex_acquire_wait_ms": 0.017442,
+              "mutex_hold_ms": 16.203832,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-multi-buffer-d8-adaptive.json",
+              "p50_us": 133.64,
+              "p95_us": 268.364,
+              "p99_us": 271.339,
+              "throughput_s": 30062.6,
+              "thread_cpu_us": 10.835,
+              "process_cpu_pct": 24.344,
+              "polls": 37.798,
+              "requested_sleep_us": 0.5,
+              "observed_sleep_us": 25.9116,
+              "mutex_acquire_wait_ms": 0.017634,
+              "mutex_hold_ms": 16.245411,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 132.546,
+          "p50_us_process_range": [
+            132.402,
+            133.64
+          ],
+          "p95_us_median_across_processes": 266.055,
+          "p99_us_median_across_processes": 268.908,
+          "throughput_s_median_across_processes": 30062.6,
+          "thread_cpu_us_median_across_processes": 10.835,
+          "process_cpu_pct_median_across_processes": 23.161,
+          "process_cpu_pct_process_range": [
+            22.5747,
+            24.344
+          ],
+          "polls_median_across_processes": 37.48,
+          "requested_sleep_us_median_across_processes": 0.5,
+          "observed_sleep_us_median_across_processes": 26.141,
+          "mutex_acquire_wait_ms_median_across_processes": 0.017613,
+          "mutex_hold_ms_median_across_processes": 16.245411,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "sustained-d8",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-sustained-d8-fixed.json",
+              "p50_us": 105.638,
+              "p95_us": 106.63,
+              "p99_us": 110.291,
+              "throughput_s": 74346.3,
+              "thread_cpu_us": 0.298,
+              "process_cpu_pct": 7.31578,
+              "polls": 0.1255,
+              "requested_sleep_us": 6.275,
+              "observed_sleep_us": 12.6449,
+              "mutex_acquire_wait_ms": 0.20438,
+              "mutex_hold_ms": 76.643396,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-sustained-d8-fixed.json",
+              "p50_us": 105.632,
+              "p95_us": 106.748,
+              "p99_us": 110.285,
+              "throughput_s": 74330.7,
+              "thread_cpu_us": 0.299,
+              "process_cpu_pct": 7.32104,
+              "polls": 0.125333,
+              "requested_sleep_us": 6.26667,
+              "observed_sleep_us": 12.6363,
+              "mutex_acquire_wait_ms": 0.210003,
+              "mutex_hold_ms": 76.593249,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-sustained-d8-fixed.json",
+              "p50_us": 105.673,
+              "p95_us": 106.863,
+              "p99_us": 116.586,
+              "throughput_s": 73546.6,
+              "thread_cpu_us": 0.302,
+              "process_cpu_pct": 7.40512,
+              "polls": 0.126167,
+              "requested_sleep_us": 6.30833,
+              "observed_sleep_us": 12.7295,
+              "mutex_acquire_wait_ms": 0.21359,
+              "mutex_hold_ms": 77.161795,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 105.638,
+          "p50_us_process_range": [
+            105.632,
+            105.673
+          ],
+          "p95_us_median_across_processes": 106.748,
+          "p99_us_median_across_processes": 110.291,
+          "throughput_s_median_across_processes": 74330.7,
+          "thread_cpu_us_median_across_processes": 0.299,
+          "process_cpu_pct_median_across_processes": 7.32104,
+          "process_cpu_pct_process_range": [
+            7.31578,
+            7.40512
+          ],
+          "polls_median_across_processes": 0.1255,
+          "requested_sleep_us_median_across_processes": 6.275,
+          "observed_sleep_us_median_across_processes": 12.6449,
+          "mutex_acquire_wait_ms_median_across_processes": 0.210003,
+          "mutex_hold_ms_median_across_processes": 76.643396,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-sustained-d8-adaptive.json",
+              "p50_us": 38.156,
+              "p95_us": 67.626,
+              "p99_us": 92.081,
+              "throughput_s": 121336,
+              "thread_cpu_us": 7.613,
+              "process_cpu_pct": 91.4452,
+              "polls": 40.953,
+              "requested_sleep_us": 0.014,
+              "observed_sleep_us": 0.742816,
+              "mutex_acquire_wait_ms": 0.213488,
+              "mutex_hold_ms": 45.290502,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-sustained-d8-adaptive.json",
+              "p50_us": 38.105,
+              "p95_us": 67.204,
+              "p99_us": 93.021,
+              "throughput_s": 122351,
+              "thread_cpu_us": 7.618,
+              "process_cpu_pct": 92.9001,
+              "polls": 41.6797,
+              "requested_sleep_us": 0.0118333,
+              "observed_sleep_us": 0.629589,
+              "mutex_acquire_wait_ms": 0.223278,
+              "mutex_hold_ms": 45.399728,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-sustained-d8-adaptive.json",
+              "p50_us": 38.096,
+              "p95_us": 66.558,
+              "p99_us": 87.49,
+              "throughput_s": 122869,
+              "thread_cpu_us": 7.622,
+              "process_cpu_pct": 94.5523,
+              "polls": 41.9842,
+              "requested_sleep_us": 0.00916667,
+              "observed_sleep_us": 0.47812,
+              "mutex_acquire_wait_ms": 0.217532,
+              "mutex_hold_ms": 44.941507,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 38.105,
+          "p50_us_process_range": [
+            38.096,
+            38.156
+          ],
+          "p95_us_median_across_processes": 67.204,
+          "p99_us_median_across_processes": 92.081,
+          "throughput_s_median_across_processes": 122351,
+          "thread_cpu_us_median_across_processes": 7.618,
+          "process_cpu_pct_median_across_processes": 92.9001,
+          "process_cpu_pct_process_range": [
+            91.4452,
+            94.5523
+          ],
+          "polls_median_across_processes": 41.6797,
+          "requested_sleep_us_median_across_processes": 0.0118333,
+          "observed_sleep_us_median_across_processes": 0.629589,
+          "mutex_acquire_wait_ms_median_across_processes": 0.217532,
+          "mutex_hold_ms_median_across_processes": 45.290502,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "idle-gap-d1",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-idle-gap-d1-fixed.json",
+              "p50_us": 103.635,
+              "p95_us": 108.222,
+              "p99_us": 112.435,
+              "throughput_s": 842.475,
+              "thread_cpu_us": 2.459,
+              "process_cpu_pct": 0.686826,
+              "polls": 1.006,
+              "requested_sleep_us": 50.3,
+              "observed_sleep_us": 102.501,
+              "mutex_acquire_wait_ms": 0.0438,
+              "mutex_hold_ms": 51.860787,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-idle-gap-d1-fixed.json",
+              "p50_us": 103.716,
+              "p95_us": 108.252,
+              "p99_us": 113.535,
+              "throughput_s": 844.65,
+              "thread_cpu_us": 2.498,
+              "process_cpu_pct": 0.676571,
+              "polls": 1,
+              "requested_sleep_us": 50,
+              "observed_sleep_us": 102.147,
+              "mutex_acquire_wait_ms": 0.045236,
+              "mutex_hold_ms": 51.675574,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-idle-gap-d1-fixed.json",
+              "p50_us": 103.549,
+              "p95_us": 108.25,
+              "p99_us": 110.869,
+              "throughput_s": 844.57,
+              "thread_cpu_us": 2.386,
+              "process_cpu_pct": 0.675858,
+              "polls": 1,
+              "requested_sleep_us": 50,
+              "observed_sleep_us": 101.557,
+              "mutex_acquire_wait_ms": 0.043615,
+              "mutex_hold_ms": 51.367097,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 103.635,
+          "p50_us_process_range": [
+            103.549,
+            103.716
+          ],
+          "p95_us_median_across_processes": 108.25,
+          "p99_us_median_across_processes": 112.435,
+          "throughput_s_median_across_processes": 844.57,
+          "thread_cpu_us_median_across_processes": 2.459,
+          "process_cpu_pct_median_across_processes": 0.676571,
+          "process_cpu_pct_process_range": [
+            0.675858,
+            0.686826
+          ],
+          "polls_median_across_processes": 1,
+          "requested_sleep_us_median_across_processes": 50,
+          "observed_sleep_us_median_across_processes": 102.147,
+          "mutex_acquire_wait_ms_median_across_processes": 0.0438,
+          "mutex_hold_ms_median_across_processes": 51.675574,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-idle-gap-d1-adaptive.json",
+              "p50_us": 10.208,
+              "p95_us": 64.46,
+              "p99_us": 67.188,
+              "throughput_s": 914.948,
+              "thread_cpu_us": 9.233,
+              "process_cpu_pct": 1.27641,
+              "polls": 52.226,
+              "requested_sleep_us": 0.176,
+              "observed_sleep_us": 8.2391,
+              "mutex_acquire_wait_ms": 0.040409,
+              "mutex_hold_ms": 8.545461,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p2-idle-gap-d1-adaptive.json",
+              "p50_us": 10.229,
+              "p95_us": 64.762,
+              "p99_us": 65.397,
+              "throughput_s": 921.138,
+              "thread_cpu_us": 9.306,
+              "process_cpu_pct": 1.2611,
+              "polls": 49.104,
+              "requested_sleep_us": 0.064,
+              "observed_sleep_us": 3.39907,
+              "mutex_acquire_wait_ms": 0.036249,
+              "mutex_hold_ms": 6.196551,
+              "status_p50_us": null,
+              "status_p95_us": null
+            },
+            {
+              "file": "p3-idle-gap-d1-adaptive.json",
+              "p50_us": 10.394,
+              "p95_us": 13.554,
+              "p99_us": 20.35,
+              "throughput_s": 925.986,
+              "thread_cpu_us": 9.469,
+              "process_cpu_pct": 1.26649,
+              "polls": 43.074,
+              "requested_sleep_us": 0.028,
+              "observed_sleep_us": 0.659272,
+              "mutex_acquire_wait_ms": 0.038289,
+              "mutex_hold_ms": 4.923181,
+              "status_p50_us": null,
+              "status_p95_us": null
+            }
+          ],
+          "p50_us_median_across_processes": 10.229,
+          "p50_us_process_range": [
+            10.208,
+            10.394
+          ],
+          "p95_us_median_across_processes": 64.46,
+          "p99_us_median_across_processes": 65.397,
+          "throughput_s_median_across_processes": 921.138,
+          "thread_cpu_us_median_across_processes": 9.306,
+          "process_cpu_pct_median_across_processes": 1.26649,
+          "process_cpu_pct_process_range": [
+            1.2611,
+            1.27641
+          ],
+          "polls_median_across_processes": 49.104,
+          "requested_sleep_us_median_across_processes": 0.064,
+          "observed_sleep_us_median_across_processes": 3.39907,
+          "mutex_acquire_wait_ms_median_across_processes": 0.038289,
+          "mutex_hold_ms_median_across_processes": 6.196551,
+          "status_p50_us_median_across_processes": null,
+          "status_p95_us_median_across_processes": null
+        }
+      }
+    },
+    {
+      "case": "contended-status-d1",
+      "policies": {
+        "fixed": {
+          "processes": [
+            {
+              "file": "p1-contended-status-d1-fixed.json",
+              "p50_us": 117.505,
+              "p95_us": 121.005,
+              "p99_us": 124.007,
+              "throughput_s": 11415.6,
+              "thread_cpu_us": 3.291,
+              "process_cpu_pct": 26.4261,
+              "polls": 0.692,
+              "requested_sleep_us": 34.6,
+              "observed_sleep_us": 70.2238,
+              "mutex_acquire_wait_ms": 35.098864,
+              "mutex_hold_ms": 35.487373,
+              "status_p50_us": 103.55,
+              "status_p95_us": 104.264
+            },
+            {
+              "file": "p2-contended-status-d1-fixed.json",
+              "p50_us": 117.604,
+              "p95_us": 122.21,
+              "p99_us": 127.093,
+              "throughput_s": 11087.1,
+              "thread_cpu_us": 3.304,
+              "process_cpu_pct": 26.6055,
+              "polls": 0.716,
+              "requested_sleep_us": 35.8,
+              "observed_sleep_us": 72.6359,
+              "mutex_acquire_wait_ms": 36.243482,
+              "mutex_hold_ms": 36.70589,
+              "status_p50_us": 103.566,
+              "status_p95_us": 104.211
+            },
+            {
+              "file": "p3-contended-status-d1-fixed.json",
+              "p50_us": 117.516,
+              "p95_us": 120.879,
+              "p99_us": 127.245,
+              "throughput_s": 10895.5,
+              "thread_cpu_us": 3.319,
+              "process_cpu_pct": 24.8864,
+              "polls": 0.738,
+              "requested_sleep_us": 36.9,
+              "observed_sleep_us": 74.7275,
+              "mutex_acquire_wait_ms": 37.312736,
+              "mutex_hold_ms": 37.754606,
+              "status_p50_us": 103.58,
+              "status_p95_us": 104.132
+            }
+          ],
+          "p50_us_median_across_processes": 117.516,
+          "p50_us_process_range": [
+            117.505,
+            117.604
+          ],
+          "p95_us_median_across_processes": 121.005,
+          "p99_us_median_across_processes": 127.093,
+          "throughput_s_median_across_processes": 11087.1,
+          "thread_cpu_us_median_across_processes": 3.304,
+          "process_cpu_pct_median_across_processes": 26.4261,
+          "process_cpu_pct_process_range": [
+            24.8864,
+            26.6055
+          ],
+          "polls_median_across_processes": 0.716,
+          "requested_sleep_us_median_across_processes": 35.8,
+          "observed_sleep_us_median_across_processes": 72.6359,
+          "mutex_acquire_wait_ms_median_across_processes": 36.243482,
+          "mutex_hold_ms_median_across_processes": 36.70589,
+          "status_p50_us_median_across_processes": 103.566,
+          "status_p95_us_median_across_processes": 104.211
+        },
+        "adaptive": {
+          "processes": [
+            {
+              "file": "p1-contended-status-d1-adaptive.json",
+              "p50_us": 17.666,
+              "p95_us": 20.796,
+              "p99_us": 55.438,
+              "throughput_s": 56185.9,
+              "thread_cpu_us": 2.626,
+              "process_cpu_pct": 123.11,
+              "polls": 8.958,
+              "requested_sleep_us": 0,
+              "observed_sleep_us": 0,
+              "mutex_acquire_wait_ms": 0.947055,
+              "mutex_hold_ms": 1.063816,
+              "status_p50_us": 0.694,
+              "status_p95_us": 5.029
+            },
+            {
+              "file": "p2-contended-status-d1-adaptive.json",
+              "p50_us": 17.53,
+              "p95_us": 21.205,
+              "p99_us": 59.627,
+              "throughput_s": 55448.4,
+              "thread_cpu_us": 3.519,
+              "process_cpu_pct": 122.937,
+              "polls": 9.924,
+              "requested_sleep_us": 0,
+              "observed_sleep_us": 0,
+              "mutex_acquire_wait_ms": 1.056097,
+              "mutex_hold_ms": 1.217262,
+              "status_p50_us": 2.762,
+              "status_p95_us": 5.123
+            },
+            {
+              "file": "p3-contended-status-d1-adaptive.json",
+              "p50_us": 17.517,
+              "p95_us": 20.492,
+              "p99_us": 57.43,
+              "throughput_s": 57978,
+              "thread_cpu_us": 2.521,
+              "process_cpu_pct": 123.316,
+              "polls": 8.474,
+              "requested_sleep_us": 0,
+              "observed_sleep_us": 0,
+              "mutex_acquire_wait_ms": 0.938514,
+              "mutex_hold_ms": 1.087436,
+              "status_p50_us": 0.706,
+              "status_p95_us": 5.082
+            }
+          ],
+          "p50_us_median_across_processes": 17.53,
+          "p50_us_process_range": [
+            17.517,
+            17.666
+          ],
+          "p95_us_median_across_processes": 20.796,
+          "p99_us_median_across_processes": 57.43,
+          "throughput_s_median_across_processes": 56185.9,
+          "thread_cpu_us_median_across_processes": 2.626,
+          "process_cpu_pct_median_across_processes": 123.11,
+          "process_cpu_pct_process_range": [
+            122.937,
+            123.316
+          ],
+          "polls_median_across_processes": 8.958,
+          "requested_sleep_us_median_across_processes": 0,
+          "observed_sleep_us_median_across_processes": 0,
+          "mutex_acquire_wait_ms_median_across_processes": 0.947055,
+          "mutex_hold_ms_median_across_processes": 1.087436,
+          "status_p50_us_median_across_processes": 0.706,
+          "status_p95_us_median_across_processes": 5.082
+        }
+      }
+    }
+  ]
+}

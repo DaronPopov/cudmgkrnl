@@ -77,7 +77,8 @@ struct RuntimeConfig {
   std::uint32_t persistent_worker_ctas = 1;
   // Device idle backoff passed to __nanosleep; zero disables deliberate sleep.
   std::uint32_t persistent_idle_sleep_cycles = 1000;
-  // Adaptive polling is opt-in; the default preserves the legacy 50us backoff.
+  // Fixed remains the compatibility default; Adaptive is recommended when
+  // low host-observed completion latency is preferred over lower host CPU use.
   enum class WaitPolicy : std::uint8_t { FixedSleep50us, Adaptive };
   WaitPolicy persistent_wait_policy = WaitPolicy::FixedSleep50us;
 };
