@@ -161,6 +161,12 @@ set_target_properties(cudmgkrnl_kernel_api_benchmark PROPERTIES
   CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 
 if(BUILD_TESTING)
+  add_executable(cudmgkrnl_generation_slots_host_tests
+    tests/host/generation_slots_tests.cpp src/execution/generation_slots.cpp)
+  target_include_directories(cudmgkrnl_generation_slots_host_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_features(cudmgkrnl_generation_slots_host_tests PRIVATE cxx_std_20)
+  add_test(NAME cudmgkrnl_generation_slots_host COMMAND cudmgkrnl_generation_slots_host_tests)
+
   if(CUDMGKRNL_BUILD_TSAN_REPRODUCER)
     add_executable(cudmgkrnl_is_running_tsan_reproducer
       tests/host/is_running_tsan_reproducer.cpp)
