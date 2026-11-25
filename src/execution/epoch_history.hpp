@@ -20,22 +20,24 @@ struct EpochRecord {
 // Owns bounded epoch identity/history only; Runtime performs all transitions
 // and coordinates activation, draining, dispatcher retirement, and recovery.
 class EpochHistory {
- public:
+public:
   explicit EpochHistory(std::size_t capacity) : capacity_(capacity) {}
 
-  [[nodiscard]] EpochRecord* current() noexcept;
-  [[nodiscard]] const EpochRecord* current() const noexcept;
-  [[nodiscard]] EpochRecord* find(std::uint64_t generation) noexcept;
-  [[nodiscard]] const EpochRecord* find(std::uint64_t generation) const noexcept;
-  [[nodiscard]] EpochRecord& reserve_starting();
-  [[nodiscard]] bool ids_exhausted() const noexcept { return ids_exhausted_; }
+  [[nodiscard]] EpochRecord *current() noexcept;
+  [[nodiscard]] const EpochRecord *current() const noexcept;
+  [[nodiscard]] EpochRecord *find(std::uint64_t generation) noexcept;
+  [[nodiscard]] const EpochRecord *find(std::uint64_t generation) const noexcept;
+  [[nodiscard]] EpochRecord &reserve_starting();
+  [[nodiscard]] bool ids_exhausted() const noexcept {
+    return ids_exhausted_;
+  }
   void set_next_generation(std::uint64_t generation) noexcept;
 
- private:
+private:
   const std::size_t capacity_;
   std::vector<EpochRecord> records_;
   std::uint64_t next_generation_ = 1;
   bool ids_exhausted_ = false;
 };
 
-}  // namespace cudmgkrnl::detail
+} // namespace cudmgkrnl::detail

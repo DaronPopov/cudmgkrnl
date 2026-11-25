@@ -7,6 +7,19 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(CUDAToolkit REQUIRED)
 
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_custom_target(format
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/format.py"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Formatting C++ and CUDA sources")
+  add_custom_target(format-check
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/format.py" --check
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Checking C++ and CUDA formatting")
+endif()
+
+
 set(CUDMGKRNL_TEST_TIMEOUT_SCALE "1" CACHE STRING
     "Positive integer multiplier for registered CTest deadlines on slower hardware")
 if(NOT CUDMGKRNL_TEST_TIMEOUT_SCALE MATCHES "^[1-9][0-9]*$")
@@ -52,7 +65,7 @@ add_executable(cudmgkrnl_smoke examples/smoke/main.cpp)
 target_link_libraries(cudmgkrnl_smoke PRIVATE cudmgkrnl_cuda_smoke CUDA::cudart)
 target_compile_features(cudmgkrnl_smoke PRIVATE cxx_std_20)
 
-set(CUDMGKRNL_RUNTIME_SOURCES src/runtime/runtime.cpp src/execution/submission_records.cpp
+set(CUDMGKRNL_RUNTIME_SOURCES src/runtime/runtime.cpp src/execution/submission_records.cpp src/execution/command_access.cpp
   src/execution/epoch_history.cpp src/cuda/kernels.cu
   src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp)
 add_library(cudmgkrnl_runtime STATIC ${CUDMGKRNL_RUNTIME_SOURCES})
@@ -151,6 +164,13 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfig.cmake
   ${CMAKE_CURRENT_BINARY_DIR}/cudmgkrnlConfigVersion.cmake
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cudmgkrnl)
 
+add_executable(cudmgkrnl_concurrent_benchmark benchmarks/kernel_api/concurrent_benchmark.cu)
+target_link_libraries(cudmgkrnl_concurrent_benchmark PRIVATE cudmgkrnl_runtime CUDA::cudart)
+target_compile_features(cudmgkrnl_concurrent_benchmark PRIVATE cxx_std_20 cuda_std_20)
+set_target_properties(cudmgkrnl_concurrent_benchmark PROPERTIES
+  CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+  CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+
 add_executable(cudmgkrnl_kernel_api_benchmark benchmarks/kernel_api/benchmark.cu)
 target_link_libraries(cudmgkrnl_kernel_api_benchmark PRIVATE cudmgkrnl_runtime CUDA::cudart)
 target_compile_features(cudmgkrnl_kernel_api_benchmark PRIVATE cxx_std_20 cuda_std_20)
@@ -161,6 +181,30 @@ set_target_properties(cudmgkrnl_kernel_api_benchmark PROPERTIES
   CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 
 if(BUILD_TESTING)
+  add_executable(cudmgkrnl_command_access_host_tests
+    tests/host/command_access_tests.cpp src/execution/command_access.cpp)
+  target_include_directories(cudmgkrnl_command_access_host_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_features(cudmgkrnl_command_access_host_tests PRIVATE cxx_std_20)
+  add_test(NAME cudmgkrnl_command_access_host COMMAND cudmgkrnl_command_access_host_tests)
+  add_executable(cudmgkrnl_command_window_gpu_tests tests/cuda/command_window_tests.cu)
+  target_include_directories(cudmgkrnl_command_window_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(cudmgkrnl_command_window_gpu_tests PRIVATE CUDA::cudart)
+  target_compile_features(cudmgkrnl_command_window_gpu_tests PRIVATE cxx_std_20 cuda_std_20)
+  set_target_properties(cudmgkrnl_command_window_gpu_tests PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}")
+  add_test(NAME cudmgkrnl_command_window_gpu COMMAND cudmgkrnl_command_window_gpu_tests)
+  set_tests_properties(cudmgkrnl_command_window_gpu PROPERTIES
+    SKIP_RETURN_CODE 77 RUN_SERIAL TRUE TIMEOUT 60)
+
+  add_executable(cudmgkrnl_submission_records_host_tests
+    tests/host/submission_records_tests.cpp src/execution/submission_records.cpp)
+  target_include_directories(cudmgkrnl_submission_records_host_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_features(cudmgkrnl_submission_records_host_tests PRIVATE cxx_std_20)
+  target_link_libraries(cudmgkrnl_submission_records_host_tests PRIVATE Threads::Threads)
+  add_test(NAME cudmgkrnl_submission_records_host COMMAND cudmgkrnl_submission_records_host_tests)
+
   add_executable(cudmgkrnl_generation_slots_host_tests
     tests/host/generation_slots_tests.cpp src/execution/generation_slots.cpp)
   target_include_directories(cudmgkrnl_generation_slots_host_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -194,7 +238,7 @@ if(BUILD_TESTING)
   target_link_libraries(cudmgkrnl_pass03_benchmark PRIVATE cudmgkrnl_runtime)
   target_compile_features(cudmgkrnl_pass03_benchmark PRIVATE cxx_std_20)
 
-  add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp
+  add_library(cudmgkrnl_runtime_test STATIC src/runtime/runtime.cpp src/execution/submission_records.cpp src/execution/command_access.cpp
     src/execution/epoch_history.cpp src/cuda/kernels.cu
     src/cuda/persistent_dispatcher.cu src/memory/device_allocation.cpp
     src/testing/runtime_probe.cu src/testing/runtime_test_hooks.cpp)
@@ -270,6 +314,18 @@ if(BUILD_TESTING)
   add_test(NAME cudmgkrnl_runtime_mapping_gpu COMMAND cudmgkrnl_runtime_mapping_gpu_tests)
   set_tests_properties(cudmgkrnl_runtime_mapping_gpu PROPERTIES
     RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_MAPPING})
+
+  add_executable(cudmgkrnl_independent_admission_gpu_tests tests/cuda/independent_admission_tests.cu)
+  target_include_directories(cudmgkrnl_independent_admission_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(cudmgkrnl_independent_admission_gpu_tests PRIVATE cudmgkrnl_runtime_test CUDA::cudart)
+  target_compile_features(cudmgkrnl_independent_admission_gpu_tests PRIVATE cxx_std_20 cuda_std_20)
+  target_compile_definitions(cudmgkrnl_independent_admission_gpu_tests PRIVATE CUDMGKRNL_TESTING=1)
+  set_target_properties(cudmgkrnl_independent_admission_gpu_tests PROPERTIES
+    CUDA_ARCHITECTURES "${CUDMGKRNL_CUDA_ARCHITECTURES}"
+    CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
+  add_test(NAME cudmgkrnl_independent_admission_gpu COMMAND cudmgkrnl_independent_admission_gpu_tests)
+  set_tests_properties(cudmgkrnl_independent_admission_gpu PROPERTIES
+    RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT 180)
 
   add_executable(cudmgkrnl_kernel_api_gpu_tests tests/kernel_api/kernel_api_gpu_tests.cu)
   target_link_libraries(cudmgkrnl_kernel_api_gpu_tests PRIVATE cudmgkrnl_runtime CUDA::cudart)
@@ -385,6 +441,21 @@ if(BUILD_TESTING)
   find_program(CUDMGKRNL_COMPUTE_SANITIZER NAMES compute-sanitizer
     HINTS "${CUDAToolkit_BIN_DIR}")
   if(CUDMGKRNL_COMPUTE_SANITIZER)
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_independent_admission_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_independent_admission_gpu_tests>)
+      set_tests_properties(cudmgkrnl_independent_admission_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT 180)
+    endforeach()
+    foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
+      add_test(NAME cudmgkrnl_command_window_${CUDMGKRNL_SANITIZER}
+        COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}
+          --error-exitcode 99 $<TARGET_FILE:cudmgkrnl_command_window_gpu_tests>)
+      set_tests_properties(cudmgkrnl_command_window_${CUDMGKRNL_SANITIZER} PROPERTIES
+        RESOURCE_LOCK cudmgkrnl_cuda_device RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        TIMEOUT ${CUDMGKRNL_GPU_TIMEOUT_RUNTIME})
+    endforeach()
     foreach(CUDMGKRNL_SANITIZER IN ITEMS memcheck racecheck synccheck)
       add_test(NAME cudmgkrnl_kernel_api_${CUDMGKRNL_SANITIZER}
         COMMAND "${CUDMGKRNL_COMPUTE_SANITIZER}" --tool ${CUDMGKRNL_SANITIZER}

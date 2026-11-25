@@ -8,13 +8,13 @@ using cudmgkrnl::detail::ObservationController;
 using cudmgkrnl::detail::ObservationPolicy;
 
 namespace {
-void require(bool condition, const char* message) {
+void require(bool condition, const char *message) {
   if (!condition) {
     std::cerr << "FAIL: " << message << '\n';
     std::exit(1);
   }
 }
-}
+} // namespace
 
 int main() {
   using namespace std::chrono_literals;
@@ -61,5 +61,6 @@ int main() {
   require(predictor.stats().observations == 0 &&
               predictor.counters() == std::array<std::uint8_t, 4>{1, 1, 1, 1},
           "reset isolates predictor history");
-  std::cout << "PASS: bounded predictor cold start, saturation, updates, fallback, reset and controls\n";
+  std::cout
+      << "PASS: bounded predictor cold start, saturation, updates, fallback, reset and controls\n";
 }

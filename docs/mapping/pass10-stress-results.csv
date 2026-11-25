@@ -1,6 +1,0 @@
-run_type,build_type,seed,worker_ctas,commands,sumfloat_commands,completed_commands,epochs,empty_epochs,populated_epochs,reduction_epochs,numerical_mismatches,timeouts,first_failing_command,last_phase
-reduction-stress-100,Debug,1010,4,100,51,100,1,0,1,1,0,0,,retired
-reduction-stress-1000,Debug,1010,4,1000,514,1000,10,0,10,10,0,0,,retired
-reduction-stress-2000,Debug,1010,4,2000,1023,2000,20,0,20,20,0,0,,retired
-reduction-stress-10000,Debug,1010,4,10000,5031,10000,100,0,100,100,0,0,,retired
-reduction-soak-10000,Debug,1010,4,10000,5031,10000,200,100,100,100,0,0,,retired

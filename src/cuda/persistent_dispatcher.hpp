@@ -2,20 +2,24 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 #include <cuda_runtime_api.h>
+#include <type_traits>
 
 namespace cudmgkrnl::detail {
 
 constexpr std::uint32_t kPersistentRingCapacity = 1024;
 
 enum class DeviceOperation : std::uint32_t {
-  AddFloat = 1, Saxpy = 2, ClampedAffine = 3, SumFloat = 4, RegisteredIndependent = 5
+  AddFloat = 1,
+  Saxpy = 2,
+  ClampedAffine = 3,
+  SumFloat = 4,
+  RegisteredIndependent = 5
 };
 
 using IndependentDeviceEntry = void (*)(std::uint64_t logical_index,
                                         std::uint32_t logical_block_size,
-                                        const unsigned char* payload);
+                                        const unsigned char *payload);
 constexpr std::size_t kIndependentPayloadBytes = 128;
 constexpr std::size_t kIndependentPayloadAlignment = 16;
 
@@ -24,12 +28,28 @@ struct alignas(16) IndependentKernelArguments {
   alignas(kIndependentPayloadAlignment) unsigned char payload[kIndependentPayloadBytes];
 };
 
-struct AddFloatArguments { const float* input_a; const float* input_b; float* output; };
-struct SaxpyArguments { const float* input; float* output; float alpha; };
-struct ClampedAffineArguments {
-  const float* input; float* output; float scale; float bias; float lower; float upper;
+struct AddFloatArguments {
+  const float *input_a;
+  const float *input_b;
+  float *output;
 };
-struct SumFloatArguments { const float* input; float* output; };
+struct SaxpyArguments {
+  const float *input;
+  float *output;
+  float alpha;
+};
+struct ClampedAffineArguments {
+  const float *input;
+  float *output;
+  float scale;
+  float bias;
+  float lower;
+  float upper;
+};
+struct SumFloatArguments {
+  const float *input;
+  float *output;
+};
 
 struct alignas(16) DeviceCommand {
   DeviceOperation operation;
@@ -129,6 +149,7 @@ struct alignas(64) PersistentCommandRing {
   alignas(4) std::uint32_t test_worker_waiting = 0;
   alignas(4) std::uint32_t test_worker_hold_phase = 0;
   alignas(4) std::uint32_t test_sum_finalized_ticket = 0;
+  alignas(4) std::uint32_t test_concurrent_executed[8]{};
   alignas(4) std::uint32_t test_observation_enabled = 0;
   alignas(4) std::uint32_t test_observed_index = 32;
   alignas(4) std::uint32_t test_diagnostic_readers = 0;
@@ -162,7 +183,8 @@ static_assert(sizeof(PersistentCommandRing) == 172096);
 static_assert(offsetof(PersistentCommandRing, commands) == 32);
 #endif
 
-cudaError_t launch_persistent_dispatcher(void* device_ring, void* stream,
-                                         std::uint32_t worker_ctas);
+cudaError_t allocate_concurrent_dispatcher(void **storage, void *stream, void *pool);
+cudaError_t launch_persistent_dispatcher(void *device_ring, void *stream, std::uint32_t worker_ctas,
+                                         void *storage = nullptr, std::uint64_t epoch = 0);
 
-}  // namespace cudmgkrnl::detail
+} // namespace cudmgkrnl::detail

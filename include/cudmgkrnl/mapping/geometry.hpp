@@ -13,8 +13,9 @@ struct LogicalGeometry {
     return work_items > 0 && logical_block_size > 0;
   }
   [[nodiscard]] constexpr std::uint64_t logical_blocks() const noexcept {
-    return logical_block_size == 0 ? 0 : work_items / logical_block_size +
-        (work_items % logical_block_size != 0);
+    return logical_block_size == 0
+               ? 0
+               : work_items / logical_block_size + (work_items % logical_block_size != 0);
   }
 };
 

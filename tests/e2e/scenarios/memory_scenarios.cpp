@@ -16,7 +16,7 @@
 namespace e2e::scenarios {
 using namespace cudmgkrnl;
 using namespace e2e::support;
-ScenarioResult buffer_lifecycle(const Config& config) {
+ScenarioResult buffer_lifecycle(const Config &config) {
   Runtime runtime;
   Runtime foreign;
   runtime.start();
@@ -25,22 +25,20 @@ ScenarioResult buffer_lifecycle(const Config& config) {
   const auto foreign_buffer = foreign.allocate(129 * sizeof(float));
   const auto a = make_values(129, config.seed, 1);
   runtime.upload(buffers.a, a.data(), a.size() * sizeof(float));
-  expect_exception<std::invalid_argument>([&] {
-    runtime.upload(foreign_buffer, a.data(), a.size() * sizeof(float));
-  }, "foreign runtime buffer upload");
-  expect_exception<std::out_of_range>([&] {
-    runtime.upload(buffers.a, a.data(), (a.size() + 1) * sizeof(float));
-  }, "out-of-bounds upload");
+  expect_exception<std::invalid_argument>(
+      [&] { runtime.upload(foreign_buffer, a.data(), a.size() * sizeof(float)); },
+      "foreign runtime buffer upload");
+  expect_exception<std::out_of_range>(
+      [&] { runtime.upload(buffers.a, a.data(), (a.size() + 1) * sizeof(float)); },
+      "out-of-bounds upload");
   runtime.release(buffers.out);
   runtime.synchronize();
-  expect_exception<std::logic_error>([&] {
-    runtime.upload(buffers.out, a.data(), sizeof(float));
-  }, "stale buffer upload");
+  expect_exception<std::logic_error>([&] { runtime.upload(buffers.out, a.data(), sizeof(float)); },
+                                     "stale buffer upload");
   const auto replacement = runtime.allocate(129 * sizeof(float));
   require(replacement.valid(), "reused allocation did not return a live handle");
-  expect_exception<std::logic_error>([&] {
-    runtime.release(buffers.out);
-  }, "stale buffer release after slot reuse");
+  expect_exception<std::logic_error>([&] { runtime.release(buffers.out); },
+                                     "stale buffer release after slot reuse");
   const auto stats = runtime.arena_stats();
   require(stats.live_allocation_count == 3 && stats.logical_live_bytes == 3 * 129 * sizeof(float),
           "logical arena accounting diverged after release and reuse");
@@ -48,7 +46,7 @@ ScenarioResult buffer_lifecycle(const Config& config) {
   foreign.shutdown();
   return {};
 }
-ScenarioResult runtime_reinitialization(const Config& config) {
+ScenarioResult runtime_reinitialization(const Config &config) {
   (void)buffer_lifecycle(config);
   Runtime runtime;
   runtime.start();
@@ -63,7 +61,7 @@ ScenarioResult runtime_reinitialization(const Config& config) {
   runtime.shutdown();
   return {};
 }
-ScenarioResult resource_accounting(const Config&) {
+ScenarioResult resource_accounting(const Config &) {
   Runtime runtime(RuntimeConfig{0, ArenaConfig{8U * 1024U * 1024U, 0}, 8});
   runtime.start();
   const auto baseline = runtime.arena_stats();
@@ -86,7 +84,8 @@ ScenarioResult resource_accounting(const Config&) {
   const auto retired = runtime.epoch_status(epoch);
   require(retired.commands_completed == 1 && retired.commands_outstanding == 0,
           "epoch completion and outstanding counters failed to settle");
-  for (auto handle : {buffers.a, buffers.b, buffers.out}) runtime.release(handle);
+  for (auto handle : {buffers.a, buffers.b, buffers.out})
+    runtime.release(handle);
   runtime.synchronize();
   stats = runtime.arena_stats();
   require(stats.live_allocation_count == baseline.live_allocation_count &&

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "contract.hpp"
-#include "geometry.hpp"
 #include "cudmgkrnl/runtime.hpp"
+#include "geometry.hpp"
 
 namespace cudmgkrnl::mapping {
 
@@ -15,8 +15,8 @@ struct MappedWorkloadDescriptor {
   BufferHandle input{};
   BufferHandle output{};
   LogicalGeometry geometry{};
-  float alpha = 1.0F;       // SAXPY: y[i] = alpha*x[i] + y[i]
-  float scale = 1.0F;       // affine: clamp(x[i]*scale + bias, lower, upper)
+  float alpha = 1.0F; // SAXPY: y[i] = alpha*x[i] + y[i]
+  float scale = 1.0F; // affine: clamp(x[i]*scale + bias, lower, upper)
   float bias = 0.0F;
   float lower = 0.0F;
   float upper = 1.0F;

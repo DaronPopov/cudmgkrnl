@@ -14,4 +14,4 @@ struct SumFloatDescriptor {
   std::uint64_t element_count = 0;
 };
 
-}  // namespace cudmgkrnl::mapping
+} // namespace cudmgkrnl::mapping

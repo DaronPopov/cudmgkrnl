@@ -10,12 +10,12 @@ namespace {
 
 constexpr int kUnsupported = 77;
 
-int fail(const char* operation, cudaError_t error) {
+int fail(const char *operation, cudaError_t error) {
   std::fprintf(stderr, "%s failed: %s\n", operation, cudaGetErrorString(error));
   return 1;
 }
 
-}  // namespace
+} // namespace
 
 int main() {
   int device_count = 0;
@@ -37,11 +37,12 @@ int main() {
     input[i] = static_cast<float>(i) * 0.25F;
   }
 
-  float* device_input = nullptr;
-  float* device_output = nullptr;
-  auto error = cudaMalloc(reinterpret_cast<void**>(&device_input), bytes);
-  if (error != cudaSuccess) return fail("cudaMalloc(input)", error);
-  error = cudaMalloc(reinterpret_cast<void**>(&device_output), bytes);
+  float *device_input = nullptr;
+  float *device_output = nullptr;
+  auto error = cudaMalloc(reinterpret_cast<void **>(&device_input), bytes);
+  if (error != cudaSuccess)
+    return fail("cudaMalloc(input)", error);
+  error = cudaMalloc(reinterpret_cast<void **>(&device_output), bytes);
   if (error != cudaSuccess) {
     cudaFree(device_input);
     return fail("cudaMalloc(output)", error);
@@ -49,20 +50,24 @@ int main() {
 
   int result = 0;
   error = cudaMemcpy(device_input, input.data(), bytes, cudaMemcpyHostToDevice);
-  if (error != cudaSuccess) result = fail("cudaMemcpy(host to device)", error);
+  if (error != cudaSuccess)
+    result = fail("cudaMemcpy(host to device)", error);
 
   if (result == 0) {
     add_one(device_input, device_output, count);
     error = cudaGetLastError();
-    if (error != cudaSuccess) result = fail("CUDA kernel launch", error);
+    if (error != cudaSuccess)
+      result = fail("CUDA kernel launch", error);
   }
   if (result == 0) {
     error = cudaDeviceSynchronize();
-    if (error != cudaSuccess) result = fail("CUDA kernel execution", error);
+    if (error != cudaSuccess)
+      result = fail("CUDA kernel execution", error);
   }
   if (result == 0) {
     error = cudaMemcpy(output.data(), device_output, bytes, cudaMemcpyDeviceToHost);
-    if (error != cudaSuccess) result = fail("cudaMemcpy(device to host)", error);
+    if (error != cudaSuccess)
+      result = fail("cudaMemcpy(device to host)", error);
   }
 
   if (result == 0) {
@@ -78,8 +83,11 @@ int main() {
 
   const auto free_output = cudaFree(device_output);
   const auto free_input = cudaFree(device_input);
-  if (result == 0 && free_output != cudaSuccess) result = fail("cudaFree(output)", free_output);
-  if (result == 0 && free_input != cudaSuccess) result = fail("cudaFree(input)", free_input);
-  if (result == 0) std::puts("PASS: CUDA vector add-one smoke test executed successfully");
+  if (result == 0 && free_output != cudaSuccess)
+    result = fail("cudaFree(output)", free_output);
+  if (result == 0 && free_input != cudaSuccess)
+    result = fail("cudaFree(input)", free_input);
+  if (result == 0)
+    std::puts("PASS: CUDA vector add-one smoke test executed successfully");
   return result;
 }

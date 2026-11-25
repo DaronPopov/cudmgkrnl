@@ -16,7 +16,7 @@
 namespace e2e::scenarios {
 using namespace cudmgkrnl;
 using namespace e2e::support;
-ScenarioResult ordinary_correctness(const Config& config) {
+ScenarioResult ordinary_correctness(const Config &config) {
   Runtime runtime(RuntimeConfig{0, ArenaConfig{64U * 1024U * 1024U, 0}, 16});
   runtime.start();
   const auto buffers = allocate_triple(runtime, kLargeElements);
@@ -36,7 +36,7 @@ ScenarioResult ordinary_correctness(const Config& config) {
   runtime.shutdown();
   return {};
 }
-ScenarioResult persistent_correctness(const Config& config) {
+ScenarioResult persistent_correctness(const Config &config) {
   Runtime runtime(RuntimeConfig{0, ArenaConfig{64U * 1024U * 1024U, 0}, 16});
   runtime.start();
   const auto buffers = allocate_triple(runtime, 4099);
@@ -48,7 +48,8 @@ ScenarioResult persistent_correctness(const Config& config) {
           "begin_epoch returned before public Active state");
   std::vector<SubmissionHandle> submissions;
   for (const auto count : {std::size_t{3}, std::size_t{129}, std::size_t{4099}})
-    submissions.push_back(runtime.submit(epoch, add_work(buffers.a, buffers.b, buffers.out, count)));
+    submissions.push_back(
+        runtime.submit(epoch, add_work(buffers.a, buffers.b, buffers.out, count)));
   for (const auto submission : submissions) {
     runtime.wait(submission);
     require(runtime.status(submission) == SubmissionState::Completed,
@@ -63,8 +64,8 @@ ScenarioResult persistent_correctness(const Config& config) {
             "retired epoch invalidated completed submission status");
     runtime.wait(submission);
   }
-  compare_add(reference_add(a, b), download_output(runtime, buffers, 4099), 4099,
-              "persistent-add", config.seed);
+  compare_add(reference_add(a, b), download_output(runtime, buffers, 4099), 4099, "persistent-add",
+              config.seed);
   const auto stats = runtime.dispatcher_stats();
   require(stats.kernel_launch_count == 1 && stats.commands_published == 3 &&
               stats.commands_completed == 3 && stats.outstanding_commands == 0,
@@ -72,7 +73,7 @@ ScenarioResult persistent_correctness(const Config& config) {
   runtime.shutdown();
   return {};
 }
-ScenarioResult invalid_operations(const Config& config) {
+ScenarioResult invalid_operations(const Config &config) {
   Runtime runtime(RuntimeConfig{0, {}, 1});
   Runtime foreign;
   runtime.start();
@@ -80,24 +81,32 @@ ScenarioResult invalid_operations(const Config& config) {
   const auto buffers = allocate_triple(runtime, 129);
   const auto foreign_buffers = allocate_triple(foreign, 129);
   auto work = add_work(buffers.a, buffers.b, buffers.out, 129);
-  expect_exception<std::invalid_argument>([&] {
-    auto invalid = work;
-    invalid.element_count = 0;
-    (void)runtime.submit(invalid);
-  }, "zero element workload");
-  expect_exception<std::out_of_range>([&] {
-    auto invalid = work;
-    invalid.element_count = 130;
-    (void)runtime.submit(invalid);
-  }, "workload larger than buffers");
-  expect_exception<std::invalid_argument>([&] {
-    (void)runtime.submit(add_work(foreign_buffers.a, foreign_buffers.b,
-                                 foreign_buffers.out, 129));
-  }, "foreign buffer workload");
-  expect_exception<std::overflow_error>([&] {
-    (void)runtime.submit(add_work(buffers.a, buffers.b, buffers.out,
-                                 std::numeric_limits<std::size_t>::max() / sizeof(float) + 1));
-  }, "workload byte-size overflow");
+  expect_exception<std::invalid_argument>(
+      [&] {
+        auto invalid = work;
+        invalid.element_count = 0;
+        (void)runtime.submit(invalid);
+      },
+      "zero element workload");
+  expect_exception<std::out_of_range>(
+      [&] {
+        auto invalid = work;
+        invalid.element_count = 130;
+        (void)runtime.submit(invalid);
+      },
+      "workload larger than buffers");
+  expect_exception<std::invalid_argument>(
+      [&] {
+        (void)runtime.submit(
+            add_work(foreign_buffers.a, foreign_buffers.b, foreign_buffers.out, 129));
+      },
+      "foreign buffer workload");
+  expect_exception<std::overflow_error>(
+      [&] {
+        (void)runtime.submit(add_work(buffers.a, buffers.b, buffers.out,
+                                      std::numeric_limits<std::size_t>::max() / sizeof(float) + 1));
+      },
+      "workload byte-size overflow");
 
   const auto a = make_values(129, config.seed, 1);
   const auto b = make_values(129, config.seed, 2);
@@ -116,9 +125,8 @@ ScenarioResult invalid_operations(const Config& config) {
   runtime.wait(replacement_submission);
 
   const auto foreign_epoch = foreign.begin_epoch();
-  expect_exception<std::invalid_argument>([&] {
-    (void)runtime.submit(foreign_epoch, work);
-  }, "foreign epoch submission");
+  expect_exception<std::invalid_argument>([&] { (void)runtime.submit(foreign_epoch, work); },
+                                          "foreign epoch submission");
   foreign.drain_epoch(foreign_epoch);
   const auto epoch = runtime.begin_epoch();
   runtime.drain_epoch(epoch);

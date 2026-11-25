@@ -1,0 +1,92 @@
+[
+  {
+    "body": "minimal",
+    "total_ctas": 3,
+    "sequential": [
+      108851,
+      67.317,
+      22.565
+    ],
+    "concurrent": [
+      88887.2,
+      68.34,
+      19.2781
+    ],
+    "throughput_change_percent": -18.340483780580797
+  },
+  {
+    "body": "minimal",
+    "total_ctas": 9,
+    "sequential": [
+      111749,
+      67.188,
+      22.5867
+    ],
+    "concurrent": [
+      91404.4,
+      67.606,
+      19.1784
+    ],
+    "throughput_change_percent": -18.205621526814564
+  },
+  {
+    "body": "arithmetic",
+    "total_ctas": 3,
+    "sequential": [
+      45304.1,
+      177.516,
+      10.855
+    ],
+    "concurrent": [
+      45309.1,
+      177.57,
+      11.051
+    ],
+    "throughput_change_percent": 0.01103652870269034
+  },
+  {
+    "body": "arithmetic",
+    "total_ctas": 9,
+    "sequential": [
+      65041.7,
+      121.498,
+      14.6524
+    ],
+    "concurrent": [
+      64006,
+      122.161,
+      14.768
+    ],
+    "throughput_change_percent": -1.5923630532412192
+  },
+  {
+    "body": "memory",
+    "total_ctas": 3,
+    "sequential": [
+      623.682,
+      12612.8,
+      2.02268
+    ],
+    "concurrent": [
+      411.339,
+      19533.2,
+      2.04107
+    ],
+    "throughput_change_percent": -34.04667763379414
+  },
+  {
+    "body": "memory",
+    "total_ctas": 9,
+    "sequential": [
+      1810.87,
+      4306.63,
+      2.39073
+    ],
+    "concurrent": [
+      1611.55,
+      4795.9,
+      2.29891
+    ],
+    "throughput_change_percent": -11.006864103994207
+  }
+]

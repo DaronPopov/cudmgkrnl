@@ -17,3 +17,11 @@ Use `--arithmetic-rounds N` to vary the dependent arithmetic body; its default i
 JSON schema `cudmgkrnl.kernel_api.bench.v1` separates host admission in microseconds, host-observed per-submission completion latency in microseconds, sustained completed submissions per second, and epoch activation/drain in microseconds. Completion samples are taken after each `wait(handle)` returns. Throughput spans each repetition's submission and wait loop. Device-only per-command timing is not available from the current public API.
 
 The JSON records the GPU, capability, SM count, CUDA driver API and Runtime versions, host compiler, CMake build configuration and seed. Capture `nvidia-smi`, NVCC and CMake details for physical driver, clock, power and system-load context. Clocks are not locked.
+
+## Concurrent command comparison
+
+`cudmgkrnl_concurrent_benchmark` compares production sequential and concurrent
+Runtime paths using disjoint outputs at depth eight, adaptive waiting, and matched
+total resident CTA counts (including the concurrent scheduler). Build and run the
+matrix with `diagnostics/run_concurrent_matrix.py --output-dir <directory>`.
+See [results and timing limits](../../docs/kernel-api/concurrent-benchmark-results.md).

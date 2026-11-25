@@ -8,15 +8,15 @@
 
 namespace cudmgkrnl::test_support {
 
-inline void require(bool value, const char* message) {
-  if (!value) throw std::runtime_error(message);
+inline void require(bool value, const char *message) {
+  if (!value)
+    throw std::runtime_error(message);
 }
 
-template <class F>
-inline void rejects(F&& operation, const char* message) {
+template <class F> inline void rejects(F &&operation, const char *message) {
   try {
     operation();
-  } catch (const std::exception&) {
+  } catch (const std::exception &) {
     return;
   }
   throw std::runtime_error(message);
@@ -41,6 +41,4 @@ struct DispatcherFixture {
   }
 };
 
-
-
-}  // namespace cudmgkrnl::test_support
+} // namespace cudmgkrnl::test_support

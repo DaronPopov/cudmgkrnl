@@ -37,3 +37,7 @@ The expected tradeoff is lower host-observed latency for short resident work and
 ## Revisit criteria
 
 Revisit this architecture only if controlled same-build measurements establish a concrete unmet latency/CPU requirement, or if new evidence demonstrates that sustained CPU utilization or lock fairness is unacceptable. Such work must first qualify concurrent waiters, status calls, submissions, buffer operations, timeout/drain interactions, and recovery while preserving the single acquire-verified retirement path. New predictors or device synchronization changes are outside this architecture pass.
+
+## Reverified policy selection
+
+The [2026-11-11 verification](polling-verification-20261111.md) confirms adaptive as the preferred option for latency-sensitive short resident commands when host CPU is available. It retains fixed as the general default and records the measured arithmetic/memory limits.

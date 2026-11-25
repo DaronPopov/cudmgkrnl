@@ -63,15 +63,15 @@ struct WaitTraceRecord {
   bool fallback = false;
 };
 
-void enable(Runtime& runtime, bool enabled);
-void set_wait_policy(Runtime& runtime, WaitPolicy policy);
-void reset_wait_predictor(Runtime& runtime);
-[[nodiscard]] WaitMetrics wait_metrics(Runtime& runtime);
-void enable_wait_trace(Runtime& runtime, bool enabled);
-std::size_t snapshot_wait_trace(Runtime& runtime, WaitTraceRecord* destination,
+void enable(Runtime &runtime, bool enabled);
+void set_wait_policy(Runtime &runtime, WaitPolicy policy);
+void reset_wait_predictor(Runtime &runtime);
+[[nodiscard]] WaitMetrics wait_metrics(Runtime &runtime);
+void enable_wait_trace(Runtime &runtime, bool enabled);
+std::size_t snapshot_wait_trace(Runtime &runtime, WaitTraceRecord *destination,
                                 std::size_t capacity);
 void set_next_wait_submission_age(std::uint64_t age_ns) noexcept;
-std::size_t snapshot(Runtime& runtime, Record* destination, std::size_t capacity);
+std::size_t snapshot(Runtime &runtime, Record *destination, std::size_t capacity);
 
-}  // namespace cudmgkrnl::detail::diagnostics
+} // namespace cudmgkrnl::detail::diagnostics
 #endif

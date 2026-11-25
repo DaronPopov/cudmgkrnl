@@ -16,7 +16,7 @@
 namespace e2e::scenarios {
 using namespace cudmgkrnl;
 using namespace e2e::support;
-ScenarioResult sequential_epochs(const Config& config) {
+ScenarioResult sequential_epochs(const Config &config) {
   Runtime runtime(RuntimeConfig{0, ArenaConfig{32U * 1024U * 1024U, 0}, 8});
   runtime.start();
   const auto buffers = allocate_triple(runtime, 513);
@@ -26,8 +26,10 @@ ScenarioResult sequential_epochs(const Config& config) {
     const auto b = make_values(513, config.seed + generation, 6);
     upload_inputs(runtime, buffers, a, b);
     const auto epoch = runtime.begin_epoch();
-    if (generation == 0) first = epoch;
-    else require(epoch.generation() > first.generation(), "epoch identity did not advance");
+    if (generation == 0)
+      first = epoch;
+    else
+      require(epoch.generation() > first.generation(), "epoch identity did not advance");
     const auto submission = runtime.submit(epoch, add_work(buffers.a, buffers.b, buffers.out, 513));
     runtime.wait(submission);
     runtime.drain_epoch(epoch);
@@ -36,9 +38,9 @@ ScenarioResult sequential_epochs(const Config& config) {
     compare_add(reference_add(a, b), download_output(runtime, buffers, 513), 513,
                 "sequential-epochs", config.seed + generation);
     if (generation == 1) {
-      expect_exception<std::logic_error>([&] {
-        (void)runtime.submit(first, add_work(buffers.a, buffers.b, buffers.out, 513));
-      }, "stale epoch submission into successor");
+      expect_exception<std::logic_error>(
+          [&] { (void)runtime.submit(first, add_work(buffers.a, buffers.b, buffers.out, 513)); },
+          "stale epoch submission into successor");
     }
   }
   const auto stats = runtime.dispatcher_stats();
@@ -48,13 +50,14 @@ ScenarioResult sequential_epochs(const Config& config) {
   runtime.shutdown();
   return {};
 }
-ScenarioResult epoch_history_and_shutdown(const Config&) {
+ScenarioResult epoch_history_and_shutdown(const Config &) {
   Runtime runtime(RuntimeConfig{0, {}, 4});
   runtime.start();
   EpochHandle oldest;
   for (int i = 0; i < 66; ++i) {
     const auto epoch = runtime.begin_epoch();
-    if (i == 0) oldest = epoch;
+    if (i == 0)
+      oldest = epoch;
     runtime.drain_epoch(epoch);
   }
   expect_exception<std::logic_error>([&] { (void)runtime.epoch_status(oldest); },

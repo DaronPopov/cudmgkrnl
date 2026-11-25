@@ -14,8 +14,16 @@ struct Command {
   std::uint32_t reserved = 0;
   LogicalGeometry geometry;
   union Arguments {
-    struct { const float* x; float* y; float alpha; } saxpy;
-    struct { const float* x; float* y; float scale, bias, lower, upper; } transform;
+    struct {
+      const float *x;
+      float *y;
+      float alpha;
+    } saxpy;
+    struct {
+      const float *x;
+      float *y;
+      float scale, bias, lower, upper;
+    } transform;
     constexpr Arguments() : saxpy{} {}
   } args;
 };
@@ -23,7 +31,7 @@ struct Command {
 static_assert(std::is_trivially_copyable_v<Command>);
 static_assert(sizeof(Command) <= 64);
 
-void launch_ordinary(const Command&, void* stream);
-void launch_persistent(const Command&, void* stream);
+void launch_ordinary(const Command &, void *stream);
+void launch_persistent(const Command &, void *stream);
 
 } // namespace cudmgkrnl::mapping::experimental

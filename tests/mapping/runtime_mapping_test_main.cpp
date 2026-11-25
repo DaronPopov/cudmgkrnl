@@ -1,23 +1,36 @@
 #include "cudmgkrnl/runtime.hpp"
-#include <cuda_runtime_api.h>
 #include <cstdio>
-#include <exception>
 #include <cstring>
+#include <cuda_runtime_api.h>
+#include <exception>
 #include <stdexcept>
 #include <string_view>
 
-namespace cudmgkrnl::tests { void test_runtime_mapped_operations(); }
-namespace cudmgkrnl::tests { void test_multi_cta_resident_mapping(); }
-namespace cudmgkrnl::tests { void test_idle_active_transitions(); }
-namespace cudmgkrnl::tests { void test_candidate_cta_configurations(); }
-namespace cudmgkrnl::tests { void test_command_generation_stress(); }
-namespace cudmgkrnl::tests { void test_repeated_mapped_epochs(); }
+namespace cudmgkrnl::tests {
+void test_runtime_mapped_operations();
+}
+namespace cudmgkrnl::tests {
+void test_multi_cta_resident_mapping();
+}
+namespace cudmgkrnl::tests {
+void test_idle_active_transitions();
+}
+namespace cudmgkrnl::tests {
+void test_candidate_cta_configurations();
+}
+namespace cudmgkrnl::tests {
+void test_command_generation_stress();
+}
+namespace cudmgkrnl::tests {
+void test_repeated_mapped_epochs();
+}
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   int count = 0;
   const auto error = cudaGetDeviceCount(&count);
   if (error == cudaErrorNoDevice || error == cudaErrorInsufficientDriver ||
-      (error == cudaSuccess && count == 0)) return 77;
+      (error == cudaSuccess && count == 0))
+    return 77;
   if (error != cudaSuccess) {
     std::fprintf(stderr, "CUDA discovery failed: %s\n", cudaGetErrorString(error));
     return 1;
@@ -57,10 +70,12 @@ int main(int argc, char** argv) {
     std::fflush(stderr);
     cudmgkrnl::tests::test_candidate_cta_configurations();
     std::fprintf(stderr, "[gpu-test] PASS %.*s\n", static_cast<int>(phase.size()), phase.data());
-    std::puts("PASS: Runtime-integrated mapped operations, cooperative multi-CTA dispatch, and recovery");
+    std::puts(
+        "PASS: Runtime-integrated mapped operations, cooperative multi-CTA dispatch, and recovery");
     return 0;
-  } catch (const std::exception& e) {
-    std::fprintf(stderr, "FAIL in phase '%.*s': %s\n", static_cast<int>(phase.size()), phase.data(), e.what());
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "FAIL in phase '%.*s': %s\n", static_cast<int>(phase.size()), phase.data(),
+                 e.what());
     return 1;
   }
 }

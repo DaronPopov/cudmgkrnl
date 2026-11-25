@@ -49,7 +49,7 @@ struct Scenario {
   std::string name;
   std::string category;
   std::string description;
-  std::function<ScenarioResult(const Config&)> run;
+  std::function<ScenarioResult(const Config &)> run;
 };
 
 struct ScenarioRecord {
@@ -63,11 +63,11 @@ struct ScenarioRecord {
 };
 
 std::vector<Scenario> register_scenarios();
-bool scenario_in_suite(const Scenario& scenario, const std::string& suite);
-void write_json_report(const std::string& path, const Config& config, const GpuInfo& gpu,
-                       const std::vector<ScenarioRecord>& results);
-void write_csv_report(const std::string& path, const std::vector<ScenarioRecord>& results);
-std::string json_escape(const std::string& value);
-void print_measurement_summary(const Measurement& measurement);
+bool scenario_in_suite(const Scenario &scenario, const std::string &suite);
+void write_json_report(const std::string &path, const Config &config, const GpuInfo &gpu,
+                       const std::vector<ScenarioRecord> &results);
+void write_csv_report(const std::string &path, const std::vector<ScenarioRecord> &results);
+std::string json_escape(const std::string &value);
+void print_measurement_summary(const Measurement &measurement);
 
-}  // namespace e2e
+} // namespace e2e

@@ -6,12 +6,10 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
-#include <array>
-#include <cmath>
 
 namespace cudmgkrnl::tests {
-using test_support::require;
 using test_support::rejects;
+using test_support::require;
 void test_epoch_replacement() {
   constexpr std::size_t count = 257;
   constexpr std::size_t bytes = count * sizeof(float);
@@ -52,9 +50,8 @@ void test_epoch_replacement() {
           "epoch A work did not complete");
   runtime.drain_epoch(epoch_a);
   auto retired_a = runtime.epoch_status(epoch_a);
-  require(retired_a.state == cudmgkrnl::EpochState::Retired &&
-              retired_a.commands_admitted == 2 && retired_a.commands_completed == 2 &&
-              retired_a.commands_outstanding == 0,
+  require(retired_a.state == cudmgkrnl::EpochState::Retired && retired_a.commands_admitted == 2 &&
+              retired_a.commands_completed == 2 && retired_a.commands_outstanding == 0,
           "epoch A retirement accounting is inconsistent");
   runtime.drain_epoch(epoch_a);
   require(runtime.status(a1) == cudmgkrnl::SubmissionState::Completed,
@@ -72,8 +69,10 @@ void test_epoch_replacement() {
               runtime.epoch_status(epoch_a).state == cudmgkrnl::EpochState::Retired,
           "sequential epoch identity was reused or history lost");
   const auto before_stale = runtime.dispatcher_stats().commands_published;
-  rejects([&] { (void)runtime.submit(epoch_a, first); }, "stale epoch authorized submission into B");
-  rejects([&] { (void)foreign.submit(epoch_b, first); }, "foreign runtime accepted epoch submission");
+  rejects([&] { (void)runtime.submit(epoch_a, first); },
+          "stale epoch authorized submission into B");
+  rejects([&] { (void)foreign.submit(epoch_b, first); },
+          "foreign runtime accepted epoch submission");
   require(runtime.dispatcher_stats().commands_published == before_stale,
           "stale epoch rejection published a command");
   const auto b1 = runtime.submit(epoch_b, first);
@@ -91,4 +90,4 @@ void test_epoch_replacement() {
   foreign.shutdown();
   runtime.shutdown();
 }
-}  // namespace cudmgkrnl::tests
+} // namespace cudmgkrnl::tests

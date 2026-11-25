@@ -108,3 +108,30 @@ and final device linking, with the same explicitly selected architecture as the 
 The [standalone example](examples/kernel_api/README.md) documents installation and external
 consumption. The tested configuration is CUDA 13.4.92, GNU C++ 15.2, CMake 4.2.3 and RTX 3070
 compute capability 8.6; this evidence does not qualify other architectures or toolchains.
+
+## Formatting
+
+The repository uses `.clang-format` for C++ and CUDA sources. Install the pinned
+formatter once, then format or check all owned sources (including new files):
+
+```sh
+uv tool install clang-format==21.1.8
+python3 tools/format.py
+python3 tools/format.py --check
+```
+
+Configured CMake builds also expose `format` and `format-check` targets when Python 3
+is available. The script checks the formatter version for reproducible output and
+covers `include`, `src`, `tests`, `examples`, and `benchmarks`; generated build trees
+are excluded. Formatting does not run static analysis or change CMake/Python files.
+
+## Experimental concurrent persistent commands
+
+Enable both `RuntimeConfig::persistent_require_independent_commands` and
+`persistent_concurrent_commands` to execute independent commands on separate worker
+CTAs. `persistent_worker_ctas` selects workers; one additional scheduler CTA is
+launched. Admission rejects conflicting allocation accesses, reductions, and more
+than eight outstanding commands. Defaults preserve sequential execution. See the
+[command window contract](docs/kernel-api/command-window.md) for ownership,
+completion, recovery, tests and limitations. This mode has no measured throughput
+advantage established yet.

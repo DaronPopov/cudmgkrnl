@@ -16,25 +16,29 @@ using Clock = std::chrono::steady_clock;
 double cpu_ns() {
 #if defined(__linux__)
   timespec ts{};
-  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return -1.0;
+  if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0)
+    return -1.0;
   return static_cast<double>(ts.tv_sec) * 1.0e9 + ts.tv_nsec;
 #else
   return -1.0;
 #endif
 }
-double quantile(const std::vector<double>& sorted, double q) {
+double quantile(const std::vector<double> &sorted, double q) {
   return sorted[static_cast<std::size_t>(std::ceil(q * sorted.size())) - 1];
 }
-}
+} // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   std::size_t samples = 200, repetitions = 3;
   bool competing = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
-    if (arg == "--samples" && i + 1 < argc) samples = std::stoull(argv[++i]);
-    else if (arg == "--repetitions" && i + 1 < argc) repetitions = std::stoull(argv[++i]);
-    else if (arg == "--competing" && i + 1 < argc) competing = std::string(argv[++i]) == "on";
+    if (arg == "--samples" && i + 1 < argc)
+      samples = std::stoull(argv[++i]);
+    else if (arg == "--repetitions" && i + 1 < argc)
+      repetitions = std::stoull(argv[++i]);
+    else if (arg == "--competing" && i + 1 < argc)
+      competing = std::string(argv[++i]) == "on";
     else if (arg == "--help") {
       std::puts("--samples N --repetitions N --competing on|off");
       return 0;
@@ -43,19 +47,21 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  if (!samples || !repetitions) return 2;
+  if (!samples || !repetitions)
+    return 2;
 
   constexpr std::uint32_t requests[] = {1, 2, 4, 8, 10, 25, 50};
   std::atomic<bool> stop = false;
   std::atomic<std::uint64_t> sink = 0;
   std::thread worker;
-  if (competing) worker = std::thread([&] {
-    std::uint64_t value = 1;
-    while (!stop.load(std::memory_order_relaxed)) {
-      value = value * 2862933555777941757ULL + 3037000493ULL;
-      sink.store(value, std::memory_order_relaxed);
-    }
-  });
+  if (competing)
+    worker = std::thread([&] {
+      std::uint64_t value = 1;
+      while (!stop.load(std::memory_order_relaxed)) {
+        value = value * 2862933555777941757ULL + 3037000493ULL;
+        sink.store(value, std::memory_order_relaxed);
+      }
+    });
 
   for (std::size_t rep = 0; rep < repetitions; ++rep) {
     for (std::size_t offset = 0; offset < std::size(requests); ++offset) {
@@ -91,7 +97,8 @@ int main(int argc, char** argv) {
     }
   }
   stop.store(true, std::memory_order_relaxed);
-  if (worker.joinable()) worker.join();
+  if (worker.joinable())
+    worker.join();
   if (sink.load(std::memory_order_relaxed) == UINT64_MAX)
     std::fprintf(stderr, "unreachable sink\n");
   return 0;

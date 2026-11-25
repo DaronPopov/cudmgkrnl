@@ -10,9 +10,13 @@
 
 using cudmgkrnl::detail::GenerationSlots;
 
-#define CHECK(condition) do { if (!(condition)) { \
-  std::cerr << "check failed: " #condition " at line " << __LINE__ << '\n'; std::abort(); \
-} } while (false)
+#define CHECK(condition)                                                                           \
+  do {                                                                                             \
+    if (!(condition)) {                                                                            \
+      std::cerr << "check failed: " #condition " at line " << __LINE__ << '\n';                    \
+      std::abort();                                                                                \
+    }                                                                                              \
+  } while (false)
 
 int main() {
   {
@@ -21,13 +25,16 @@ int main() {
     std::atomic<unsigned> acquired{0};
     std::barrier start(9);
     std::vector<std::thread> threads;
-    for (int i = 0; i < 8; ++i) threads.emplace_back([&] {
-      start.arrive_and_wait();
-      auto claim = slots.acquire(h);
-      if (claim) acquired.fetch_add(1, std::memory_order_relaxed);
-    });
+    for (int i = 0; i < 8; ++i)
+      threads.emplace_back([&] {
+        start.arrive_and_wait();
+        auto claim = slots.acquire(h);
+        if (claim)
+          acquired.fetch_add(1, std::memory_order_relaxed);
+      });
     start.arrive_and_wait();
-    for (auto& t : threads) t.join();
+    for (auto &t : threads)
+      t.join();
     CHECK(acquired == 8);
     auto held = slots.acquire(h);
     CHECK(held);
@@ -35,7 +42,11 @@ int main() {
     CHECK(!slots.close(h));
     CHECK(!slots.acquire(h));
     bool full = false;
-    try { (void)slots.allocate(); } catch (const std::length_error&) { full = true; }
+    try {
+      (void)slots.allocate();
+    } catch (const std::length_error &) {
+      full = true;
+    }
     CHECK(full);
     held = {};
     auto reused = slots.allocate();
@@ -94,7 +105,11 @@ int main() {
     auto second = slots.allocate();
     CHECK(slots.close(second));
     bool exhausted = false;
-    try { (void)slots.allocate(); } catch (const std::length_error&) { exhausted = true; }
+    try {
+      (void)slots.allocate();
+    } catch (const std::length_error &) {
+      exhausted = true;
+    }
     CHECK(exhausted);
     CHECK(!slots.acquire(first) && !slots.acquire(second));
   }
@@ -105,7 +120,11 @@ int main() {
     CHECK(slots.close(last));
     CHECK(!slots.acquire(last));
     bool exhausted = false;
-    try { (void)slots.allocate(); } catch (const std::length_error&) { exhausted = true; }
+    try {
+      (void)slots.allocate();
+    } catch (const std::length_error &) {
+      exhausted = true;
+    }
     CHECK(exhausted);
   }
   {
@@ -137,19 +156,22 @@ int main() {
     GenerationSlots slots(16);
     std::atomic<unsigned> successful{0};
     std::vector<std::thread> threads;
-    for (int n = 0; n < 8; ++n) threads.emplace_back([&] {
-      for (int i = 0; i < 1000; ++i) {
-        try {
-          auto h = slots.allocate();
-          auto claim = slots.acquire(h);
-          if (claim) successful.fetch_add(1, std::memory_order_relaxed);
-          CHECK(slots.close(h));
-        } catch (const std::length_error&) {
-          std::this_thread::yield();
+    for (int n = 0; n < 8; ++n)
+      threads.emplace_back([&] {
+        for (int i = 0; i < 1000; ++i) {
+          try {
+            auto h = slots.allocate();
+            auto claim = slots.acquire(h);
+            if (claim)
+              successful.fetch_add(1, std::memory_order_relaxed);
+            CHECK(slots.close(h));
+          } catch (const std::length_error &) {
+            std::this_thread::yield();
+          }
         }
-      }
-    });
-    for (auto& t : threads) t.join();
+      });
+    for (auto &t : threads)
+      t.join();
     CHECK(successful != 0);
   }
   std::cout << "generation slots host tests passed\n";

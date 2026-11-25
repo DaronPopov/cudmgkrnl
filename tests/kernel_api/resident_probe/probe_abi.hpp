@@ -18,18 +18,18 @@ struct alignas(kPayloadAlignment) Payload {
   unsigned char bytes[kPayloadBytes]{};
 };
 using DeviceEntry = void (*)(std::uint64_t logical_index, std::uint32_t logical_block_size,
-                             const unsigned char* payload);
+                             const unsigned char *payload);
 
 struct ScaleArguments {
-  const float* input;
-  float* output;
+  const float *input;
+  float *output;
   float scale;
   float bias;
 };
 
 struct alignas(16) QuantizedArguments {
-  const float* input[7];
-  float* output;
+  const float *input[7];
+  float *output;
   double gain;
   std::int32_t offset;
   std::uint32_t tag;
@@ -68,12 +68,11 @@ static_assert(std::is_trivially_copyable_v<Command> && alignof(Command) == 16);
 static_assert(offsetof(Command, entry) == 0);
 static_assert(offsetof(Command, payload) == 32);
 static_assert(sizeof(Command) == 160);
-static_assert(sizeof(DeviceEntry) == sizeof(void*));
+static_assert(sizeof(DeviceEntry) == sizeof(void *));
 static_assert(alignof(DeviceEntry) <= 16);
 
-extern "C" cudaError_t cudmgkrnl_probe_get_device_entries(DeviceEntry* entries);
-extern "C" cudaError_t cudmgkrnl_probe_launch_dispatcher(Ring* device_ring,
-                                                           cudaStream_t stream,
-                                                           std::uint32_t ctas);
+extern "C" cudaError_t cudmgkrnl_probe_get_device_entries(DeviceEntry *entries);
+extern "C" cudaError_t cudmgkrnl_probe_launch_dispatcher(Ring *device_ring, cudaStream_t stream,
+                                                         std::uint32_t ctas);
 
-}  // namespace cudmgkrnl::kernel_api_probe
+} // namespace cudmgkrnl::kernel_api_probe

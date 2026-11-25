@@ -8,8 +8,8 @@ std::mutex mutex;
 std::condition_variable contention_cv;
 unsigned contention_count = 0;
 bool armed[12]{};
-Gate* gates[6]{};
-}
+Gate *gates[7]{};
+} // namespace
 
 bool Gate::wait_until_reached(std::chrono::milliseconds timeout) {
   std::unique_lock lock(mutex_);
@@ -24,24 +24,25 @@ void arm(Fault fault) {
   std::lock_guard lock(mutex);
   armed[static_cast<unsigned>(fault)] = true;
 }
-void set_gate(Point point, Gate* gate) {
+void set_gate(Point point, Gate *gate) {
   std::lock_guard lock(mutex);
   gates[static_cast<unsigned>(point)] = gate;
 }
 bool consume(Fault fault) {
   std::lock_guard lock(mutex);
-  auto& value = armed[static_cast<unsigned>(fault)];
+  auto &value = armed[static_cast<unsigned>(fault)];
   const bool result = value;
   value = false;
   return result;
 }
 void checkpoint(Point point) {
-  Gate* gate;
+  Gate *gate;
   {
     std::lock_guard lock(mutex);
     gate = gates[static_cast<unsigned>(point)];
   }
-  if (!gate) return;
+  if (!gate)
+    return;
   std::unique_lock lock(gate->mutex_);
   gate->reached_ = true;
   gate->cv_.notify_all();
@@ -66,4 +67,4 @@ bool wait_for_mutex_contention(std::chrono::milliseconds timeout) {
   std::unique_lock lock(mutex);
   return contention_cv.wait_for(lock, timeout, [] { return contention_count != 0; });
 }
-}  // namespace cudmgkrnl::detail::testing
+} // namespace cudmgkrnl::detail::testing

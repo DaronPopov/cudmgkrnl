@@ -330,9 +330,9 @@ In the test-only mutex acquisition path, a failed `try_lock` records that the co
 locked boundary before the owner gate is released. Tests wait for that signal, release the gate,
 join every thread, and check terminal state/accounting. They cover wait versus submit, drain, and shutdown; submission
 winning before drain; drain winning before a later ordinary submission; and competing drains.
-These gates control host lock ordering only. They do not schedule a device instruction. The wait
-mutex is intentionally held while polling, so the competing call is serialized until completion or
-the existing bounded wait timeout. Submit after a completed drain is accepted on the ordinary
+These gates control host lock ordering only. They do not schedule a device instruction. Persistent waits now release the mutex between observations and during backoff; the
+`WaitUnlocked` gate verifies admission/status progress and drain/shutdown while a waiter is paused.
+Locked checkpoints still verify serialization within an observation. Submit after a completed drain is accepted on the ordinary
 single-workload path; it is not published into the retired ring.
 
 Ordering edges remain: the Runtime mutex serializes payload construction with admission closure and
@@ -462,7 +462,7 @@ driven by the new E2E regression, not by a timing-only observation.
 ### PASS 14: host Runtime concurrency and lock lifetime
 
 The host Runtime has one lifecycle mutex protecting mutable records, submission queues, buffer
-slots/pins, epochs, recovery, and shutdown. `wait()` currently holds it through acquire observation,
+slots/pins, epochs, recovery, and shutdown. At PASS 14, `wait()` held it through acquire observation,
 stream-query checks, and fixed/adaptive scheduling sleeps; CUDA stream and memory operations can
 also block while holding it. This serializes `status()`, submissions, drains, buffer operations, and
 other waiters. The lock is a correctness safeguard as well as a head-of-line blocking cost, and
@@ -477,3 +477,17 @@ contention measurements, and proof obligations for any future unlock/relock desi
 [PASS 14 results](kernel-api/pass14-results.md). Any future lock-lifetime change must preserve
 Runtime and command-handle lifetime, epoch and record generation qualification, single retirement
 authority, buffer pins, and confirmed device exit before resource reclamation.
+
+### Persistent wait lock scope
+
+Persistent `wait()` retains a move-only submission observation that prevents record reuse.
+It holds the Runtime mutex for completion acquisition, record access, stream queries and
+exactly-once retirement, then releases it between observations and throughout backoff/sleep.
+Adaptive immediate retries also release/reacquire the mutex. No ring or stream access occurs
+outside that lock; drain or shutdown may retire the ring while the waiter sleeps. Upon reacquisition,
+terminal submission state is checked before further CUDA access. Record storage remains fixed and
+its generation cannot be reused until observers release it. No fairness guarantee is added.
+Ordinary stream waits and drain/recovery still hold the mutex during their blocking CUDA work.
+Diagnostic lock timers exclude unlocked intervals and count each reacquisition.
+
+See [wait unlock results](kernel-api/wait-unlock-results.md) for tests and measurement limits.
